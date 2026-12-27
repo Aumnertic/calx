@@ -1,0 +1,564 @@
+{
+  "entries": [
+    {
+      "id": "mini",
+      "kind": "track",
+      "title": "Mini-KV",
+      "tone": "iris",
+      "icon": "layers",
+      "note": "W1D6 · 写入路径。完成 MemTable 的冻结，接下来是 Flush。",
+      "next": "验证 MemTable::flush 写入顺序",
+      "at": "2026-12-08T10:00",
+      "group": "study",
+      "progress": "W1D6"
+    },
+    {
+      "id": "os",
+      "kind": "track",
+      "title": "OS101",
+      "tone": "mint",
+      "icon": "book",
+      "note": "上次读到第 15 章，地址转换。",
+      "next": "从第 16 章「分段」继续",
+      "at": "2026-11-30T10:00",
+      "reviewEvery": 7,
+      "group": "study",
+      "progress": "Ch. 15"
+    },
+    {
+      "id": "course",
+      "kind": "track",
+      "title": "LAB 12-345",
+      "tone": "sky",
+      "icon": "db",
+      "note": "L3 · 存储 I，Slotted Page 和 Tuple 布局。",
+      "next": "推演槽位删除和跨页扩容。",
+      "at": "2026-12-02T10:00",
+      "group": "study",
+      "progress": "Lec. 3"
+    },
+    {
+      "id": "rust",
+      "kind": "track",
+      "title": "Rust",
+      "tone": "orange",
+      "icon": "code",
+      "note": "通过并发与系统实现理解 Rust。",
+      "next": "锁守卫和 Arc 的生命周期",
+      "at": "2026-11-24T10:00",
+      "group": "study",
+      "progress": "并发"
+    },
+    {
+      "id": "catalog",
+      "kind": "track",
+      "title": "开放书目",
+      "tone": "blue",
+      "icon": "git",
+      "note": "维护一份可检索的社区书目。",
+      "at": "2026-11-28T10:00",
+      "group": "oss",
+      "progress": "分类校对"
+    },
+    {
+      "id": "indexer",
+      "kind": "track",
+      "title": "开源索引库",
+      "tone": "mint",
+      "icon": "db",
+      "note": "社区协作、PR 和代码审阅。",
+      "at": "2026-10-27T10:00",
+      "group": "oss",
+      "progress": "存储"
+    },
+    {
+      "id": "guide",
+      "kind": "track",
+      "title": "文档共写营",
+      "tone": "purple",
+      "icon": "orbit",
+      "note": "为开放书目补一份贡献指南。",
+      "next": "检查指南里的安装步骤",
+      "at": "2026-12-06T10:00",
+      "review": "2026-12-24",
+      "group": "oss",
+      "progress": "跟进"
+    },
+    {
+      "id": "blog",
+      "kind": "track",
+      "title": "Blog",
+      "tone": "rose",
+      "icon": "pen",
+      "note": "积累有实际例子的技术文章和随笔。",
+      "next": "梳理最近的选题。",
+      "at": "2026-11-16T10:00",
+      "group": "project"
+    },
+    {
+      "id": "eng",
+      "kind": "track",
+      "title": "英语",
+      "tone": "purple",
+      "icon": "language",
+      "note": "听力与口语，先从简短的工作交流开始。",
+      "at": "2026-12-21T10:00",
+      "group": "study",
+      "progress": "听力"
+    },
+    {
+      "id": "commons",
+      "kind": "track",
+      "title": "开源导览",
+      "tone": "blue",
+      "icon": "compass",
+      "note": "随手记录感兴趣的项目和社区。",
+      "at": "2026-12-19T10:00",
+      "group": "oss",
+      "progress": "探索"
+    },
+    {
+      "id": "cal",
+      "kind": "track",
+      "title": "calx",
+      "tone": "iris",
+      "icon": "calendar",
+      "note": "让每条主线都有可追溯的来路。",
+      "at": "2026-12-06T10:00",
+      "group": "project"
+    },
+    {
+      "id": "sketch",
+      "kind": "track",
+      "title": "水彩练习",
+      "status": "paused",
+      "note": "等新颜料到货后再试一张色卡。",
+      "at": "2026-12-14T10:00",
+      "group": "project"
+    },
+    {
+      "id": "exchange",
+      "kind": "track",
+      "title": "社区换书市集",
+      "tone": "orange",
+      "icon": "trophy",
+      "note": "按类别整理捐赠的图书，给摊位准备分类牌。",
+      "next": "向图书馆确认桌椅数量",
+      "at": "2026-12-08T10:00",
+      "review": "2026-12-26",
+      "group": "project"
+    },
+    {
+      "id": "storage",
+      "kind": "goal",
+      "title": "独立实现一个 LSM 存储引擎",
+      "note": "从可运行的例子解释读写路径、恢复和压缩。",
+      "at": "2026-11-28T10:00"
+    },
+    {
+      "id": "join",
+      "kind": "goal",
+      "title": "参与一次完整的上游协作",
+      "note": "从复现、讨论到验证反馈。",
+      "at": "2026-12-07T10:00"
+    },
+    {
+      "id": "guard",
+      "kind": "activity",
+      "title": "梳理 Freeze 和 Flush 的锁周期",
+      "note": "克隆 Arc 能延长对象的生命，锁守卫在什么时候释放还要单独看。接下来用一个具体的交错顺序检查读写。",
+      "at": "2026-12-26T14:32",
+      "icon": "layers",
+      "tone": "iris",
+      "source": "Agent"
+    },
+    {
+      "id": "concept",
+      "kind": "idea",
+      "title": "在 calx 里串起想法与经历",
+      "note": "从一个想法出发，看看有哪些真实经历启发了它。关系也应该能被回溯。",
+      "at": "2026-12-26T11:18",
+      "icon": "light",
+      "tone": "orange"
+    },
+    {
+      "id": "pr",
+      "kind": "activity",
+      "title": "跟进开放书目的分类讨论",
+      "note": "挑出跨类别的十本书，比较单标签和多标签的检索结果。",
+      "at": "2026-12-26T09:46",
+      "icon": "git",
+      "tone": "blue",
+      "source": "Agent"
+    },
+    {
+      "id": "post",
+      "kind": "activity",
+      "title": "整理存储引擎的写作素材",
+      "note": "把最近遇到的写入可见性问题放到文章提纲里。",
+      "at": "2026-12-25T20:15",
+      "icon": "pen",
+      "tone": "rose"
+    },
+    {
+      "id": "voice",
+      "kind": "activity",
+      "title": "英语听力练习",
+      "note": "听一段导览，试着复述借阅规则。",
+      "at": "2026-12-25T15:30",
+      "icon": "language",
+      "tone": "purple"
+    },
+    {
+      "id": "region",
+      "kind": "activity",
+      "title": "检查书目索引的搜索结果",
+      "note": "核对书名包含空格和标点时的结果。",
+      "at": "2026-12-25T10:24",
+      "icon": "git",
+      "tone": "mint",
+      "source": "Agent"
+    },
+    {
+      "id": "sensitivity",
+      "kind": "idea",
+      "title": "调试线索",
+      "note": "把第一次注意到异常时的输入和输出放在一起，方便回头复现。",
+      "at": "2026-12-24T21:35"
+    },
+    {
+      "id": "review",
+      "kind": "activity",
+      "title": "代码审阅",
+      "note": "检查边界值和错误处理是否有测试覆盖。",
+      "at": "2026-12-24T16:40",
+      "tone": "iris",
+      "icon": "git"
+    },
+    {
+      "id": "break",
+      "kind": "idea",
+      "title": "用转发指针解决跨页更新",
+      "note": "记录移动后，指向原先槽位的引用如何找到它？",
+      "at": "2026-12-23T18:20"
+    },
+    {
+      "id": "note",
+      "kind": "activity",
+      "title": "推演 Slotted Page 的删除和空间回收",
+      "note": "保留槽位，延后整理，比较写放大。",
+      "at": "2026-12-23T14:10",
+      "icon": "db",
+      "tone": "sky"
+    },
+    {
+      "id": "origin",
+      "kind": "idea",
+      "title": "想法的来路",
+      "note": "记录一个问题发生时的语境，或许比只留下结论更有用。",
+      "at": "2026-12-24T22:20",
+      "tone": "blue"
+    },
+    {
+      "id": "error",
+      "kind": "idea",
+      "title": "错误归因",
+      "note": "一道错题背后，是什么让我在那一步选择了错误的路径？",
+      "at": "2026-12-21T11:10",
+      "tone": "purple"
+    },
+    {
+      "id": "read",
+      "kind": "activity",
+      "title": "阅读开源项目的贡献指南",
+      "note": "比较了两份新手指引，整理出缺少的步骤。",
+      "at": "2026-12-21T10:10",
+      "icon": "compass"
+    },
+    {
+      "id": "resume",
+      "kind": "activity",
+      "title": "读完地址转换的基本机制",
+      "note": "OS101 第 15 章。",
+      "at": "2026-12-17T15:05",
+      "icon": "book",
+      "tone": "mint"
+    },
+    {
+      "id": "weekend",
+      "kind": "event",
+      "title": "写周报和下周展望",
+      "note": "回头看看最近写下的想法。",
+      "at": "2026-12-27T19:30"
+    },
+    {
+      "id": "meet",
+      "kind": "event",
+      "title": "存储引擎读书会",
+      "note": "分享这周的实验。",
+      "at": "2026-12-26T20:00"
+    },
+    {
+      "id": "flush",
+      "kind": "todo",
+      "title": "实现 MemTable::flush",
+      "note": "用顺序写入测试覆盖空值和 tombstone。",
+      "at": "2026-12-25T10:00"
+    },
+    {
+      "id": "a",
+      "kind": "todo",
+      "title": "整理换书清单",
+      "note": "汇总登记表里的书名和作者。",
+      "at": "2026-12-24T10:00"
+    },
+    {
+      "id": "b",
+      "kind": "todo",
+      "title": "核对场地预约",
+      "note": "确认活动室入口和可用桌椅。",
+      "at": "2026-12-24T10:00"
+    },
+    {
+      "id": "wal",
+      "title": "从 WAL 写一篇崩溃恢复笔记",
+      "kind": "idea",
+      "note": "如果写操作只完成了一半，重启后能恢复到哪个状态？从 Mini-KV 的例子开始，再看看开源索引库的做法。",
+      "at": "2026-12-26T10:18",
+      "tone": "orange"
+    }
+  ],
+  "links": [
+    {
+      "from": "guard",
+      "to": "mini",
+      "rel": "progress"
+    },
+    {
+      "from": "guard",
+      "to": "rust",
+      "rel": "progress"
+    },
+    {
+      "from": "concept",
+      "to": "cal",
+      "rel": "related"
+    },
+    {
+      "from": "concept",
+      "to": "origin",
+      "rel": "inspired"
+    },
+    {
+      "from": "origin",
+      "to": "sensitivity",
+      "rel": "inspired"
+    },
+    {
+      "from": "pr",
+      "to": "catalog",
+      "rel": "progress"
+    },
+    {
+      "from": "pr",
+      "to": "guide",
+      "rel": "progress"
+    },
+    {
+      "from": "post",
+      "to": "blog",
+      "rel": "progress"
+    },
+    {
+      "from": "post",
+      "to": "mini",
+      "rel": "progress"
+    },
+    {
+      "from": "region",
+      "to": "indexer",
+      "rel": "progress"
+    },
+    {
+      "from": "voice",
+      "to": "eng",
+      "rel": "progress"
+    },
+    {
+      "from": "sensitivity",
+      "to": "review",
+      "rel": "inspired"
+    },
+    {
+      "from": "sensitivity",
+      "to": "mini",
+      "rel": "inspired"
+    },
+    {
+      "from": "sensitivity",
+      "to": "error",
+      "rel": "inspired"
+    },
+    {
+      "from": "sensitivity",
+      "to": "blog",
+      "rel": "related"
+    },
+    {
+      "from": "review",
+      "to": "mini",
+      "rel": "progress"
+    },
+    {
+      "from": "review",
+      "to": "rust",
+      "rel": "progress"
+    },
+    {
+      "from": "read",
+      "to": "commons",
+      "rel": "progress"
+    },
+    {
+      "from": "break",
+      "to": "note",
+      "rel": "inspired"
+    },
+    {
+      "from": "note",
+      "to": "course",
+      "rel": "progress"
+    },
+    {
+      "from": "resume",
+      "to": "os",
+      "rel": "progress"
+    },
+    {
+      "from": "a",
+      "to": "exchange",
+      "rel": "part"
+    },
+    {
+      "from": "b",
+      "to": "exchange",
+      "rel": "part"
+    },
+    {
+      "from": "flush",
+      "to": "mini",
+      "rel": "part"
+    },
+    {
+      "from": "meet",
+      "to": "storage",
+      "rel": "related"
+    },
+    {
+      "from": "mini",
+      "to": "storage",
+      "rel": "progress"
+    },
+    {
+      "from": "course",
+      "to": "storage",
+      "rel": "supports"
+    },
+    {
+      "from": "rust",
+      "to": "storage",
+      "rel": "supports"
+    },
+    {
+      "from": "catalog",
+      "to": "join",
+      "rel": "progress"
+    },
+    {
+      "from": "join",
+      "to": "guide",
+      "rel": "progress"
+    },
+    {
+      "from": "catalog",
+      "to": "commons",
+      "rel": "related"
+    },
+    {
+      "from": "sensitivity",
+      "to": "rust",
+      "rel": "related",
+      "by": "Agent",
+      "proposed": true
+    },
+    {
+      "from": "wal",
+      "to": "mini",
+      "rel": "related"
+    },
+    {
+      "from": "wal",
+      "to": "blog",
+      "rel": "part"
+    },
+    {
+      "from": "wal",
+      "to": "indexer",
+      "rel": "related"
+    },
+    {
+      "from": "wal",
+      "to": "guard",
+      "rel": "inspired"
+    },
+    {
+      "from": "mini",
+      "to": "rust",
+      "rel": "requires"
+    },
+    {
+      "from": "guard",
+      "to": "storage",
+      "rel": "progress"
+    },
+    {
+      "from": "mini",
+      "to": "course",
+      "rel": "related"
+    },
+    {
+      "from": "pr",
+      "to": "join",
+      "rel": "progress"
+    },
+    {
+      "from": "indexer",
+      "to": "catalog",
+      "rel": "related"
+    }
+  ],
+  "periods": {
+    "week/2026-12-21": {
+      "outlook": "给 Mini-KV 写一个读取示例，整理开放书目的分类意见。\n留点时间，把最近关于「调试线索」的想法写下来。",
+      "reflection": ""
+    },
+    "week/2026-12-14": {
+      "outlook": "把存储和操作系统里相互关联的知识串起来。",
+      "reflection": "从地址转换一路追到分配器，留下了几个值得继续追的问题。"
+    },
+    "week/2026-12-28": {
+      "outlook": "准备社区换书市集的书目标签。\n试着写完 Flush 的第一个测试。",
+      "reflection": ""
+    },
+    "month/2026-12-01": {
+      "outlook": "理解存储引擎里的数据是怎么写下去的。\n尝试参与一次上游协作，记下值得展开的想法。",
+      "reflection": ""
+    }
+  },
+  "pins": [
+    "mini",
+    "catalog",
+    "guide",
+    "blog"
+  ]
+}

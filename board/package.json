@@ -1,0 +1,27 @@
+{
+  "name": "calx-board",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "node tests/ui.mjs",
+    "preview": "vite preview",
+    "test:cal": "node tests/local-cal.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "playwright-core": "1.66.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
+  }
+}

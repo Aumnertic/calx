@@ -1,0 +1,9 @@
+{
+  "name": "calx Field",
+  "slug": "calx-field",
+  "identifier": "top.aumnertic.cal.field",
+  "icon": "artwork/app.png",
+  "version": "0.1.0",
+  "main": ".",
+  "out": "dist"
+}

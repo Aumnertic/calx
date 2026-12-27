@@ -2,6 +2,8 @@
 
 以 SQLite 为本地事实源的日历与个人待办服务。所有 REST、UDS、CLI 和 MCP 写入先完成本地事务，Google 同步随后在后台执行。
 
+[原野桌面与 Web 前端](field/desk/README.md) 使用 Go 和 MyGo，从本周方向、七天刻度和动态进入[日历](field/desk/agenda.md)与集合。可先把项目放到某一周，确定时间后再排入日程。支持跨日、重复与例外、日程文件、关联活动、[周期回顾](field/desk/directions.md)、[Markdown 模板](field/desk/templates.md)及[分栏书桌](field/desk/writing.md)。客户端单独构建，本地工作区与 Rust 数据库通过[归档](field/desk/sync.md)交换数据。原有 Rust 服务与内嵌网页的启动方式保持不变。
+
 项目原名 `aumn-cal`。升级后请将命令名改为 `calx`，现有 Profile、`AUMN_CAL_*` 环境变量和数据库路径均保持不变。
 
 ## 本机启动与多 Profile

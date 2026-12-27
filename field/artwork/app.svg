@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <defs>
+ <linearGradient id="night" x1="0" y1="0" x2="0.6" y2="1"><stop stop-color="#9396ff"/><stop offset="1" stop-color="#424dc6"/></linearGradient>
+ <linearGradient id="snow" x1="0" y1="0" x2="1" y2=".5"><stop stop-color="#e2e6ff"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+ </defs>
+ <rect x="90" y="90" width="844" height="844" rx="198" fill="url(#night)"/>
+ <path d="M180 731L452 281Q500 208 545 281L830 731L650 731L495 479L351 731Z" fill="url(#snow)"/>
+ <path d="M421 731L502 605L575 731Z" fill="#bdcaff"/>
+ <path d="M680 182Q689 268 765 267Q688 276 680 352Q670 276 592 267Q670 260 680 182Z" fill="#ffde94"/>
+</svg>

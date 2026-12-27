@@ -1,0 +1,4 @@
+/dist/
+/field
+*.local
+.DS_Store

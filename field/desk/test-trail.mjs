@@ -1,0 +1,91 @@
+// Run in a fresh browser context. All content, themes and undo history
+// belong to that context. The app is operated through actual keyboard and
+// pointer events, without seeding localStorage or invoking Go internals.
+import {chromium} from "../../board/node_modules/playwright-core/index.mjs"
+import assert from "node:assert/strict"
+import {join} from "node:path"
+
+const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader"]})
+const context=await browser.newContext({viewport:{width:1250,height:767},timezoneId:"Asia/Shanghai"})
+const p=await context.newPage()
+const issues=[]
+p.on("pageerror",e=>issues.push(String(e)))
+p.on("console",m=>{if(m.type()==="error"||m.text().includes("panic:"))issues.push(m.text().slice(0,240))})
+const pause=(n=455)=>p.waitForTimeout(n)
+const click=async(x,y)=>{await p.mouse.click(x,y);await pause()}
+const type=async text=>{await p.keyboard.insertText(text);await pause(165)}
+const key=async key=>{await p.keyboard.press(key);await pause(290)}
+const data=async()=>p.evaluate(()=>JSON.parse(localStorage.getItem("aumn.cal.desk.v1")))
+const snap=async name=>{
+ await p.mouse.move(3,3)
+ await pause(240)
+ if(process.env.DESK_SHOTS)await p.screenshot({path:join(process.env.DESK_SHOTS,"web-"+name+".png")})
+}
+try {
+ await p.goto(process.env.DESK_URL||"http://127.0.0.1:5206/")
+ await p.waitForSelector("canvas")
+ await pause(1280)
+ await click(41,36)
+ assert.equal((await data()).settings.theme,"light")
+ await snap("paper")
+ await key("Control+k")
+ await type(">自定义主题")
+ await key("Enter")
+ await pause()
+ const css=":root { --today: #336354; --accent: hsl(204 41% 36%); --iris: var(--accent); }"
+ await type(css)
+ await snap("theme-edit")
+ await key("Control+s")
+ await pause()
+ assert.equal((await data()).settings.lightThemeCSS,css)
+ await p.reload()
+ await p.waitForSelector("canvas")
+ await pause(1300)
+ assert.equal((await data()).settings.lightThemeCSS,css)
+ await snap("theme-reopened")
+ const before=await data()
+ await click(372,384)
+ await snap("trail")
+ await key("]")
+ await pause()
+ await snap("two-goals")
+ await key("]")
+ await pause()
+ await snap("trail-end")
+ assert.deepEqual(await data(),before,"following a path changed the graph")
+ await key("Shift+e")
+ await pause()
+ await key("Control+End")
+ await key("Enter")
+ await key("Enter")
+ await type("/")
+ await snap("editor-menu")
+ await type("待")
+ await key("Enter")
+ await type("完成一次回顾")
+ await key("Control+Shift+p")
+ await snap("live-preview")
+ await key("Control+s")
+ await pause()
+ const saved=await data()
+ assert.ok(saved.Board.entries.find(e=>e.id==="review-lines").note.endsWith("- [ ] 完成一次回顾"),"wrong root or command not applied")
+ await key("Control+z")
+ await pause()
+ assert.deepEqual((await data()).Board,before.Board)
+ await key("Control+0")
+ await pause()
+ await click(213,35)
+ await snap("light-week")
+ await key("m")
+ await snap("light-month")
+ await key("Escape")
+ await pause()
+ await click(41,36)
+ assert.ok(!(await data()).settings.theme)
+ await snap("theme-back")
+ assert.deepEqual(issues,[])
+ console.log("Web passed · custom CSS, reload, four layers, writing, slash command, undo, calendar, return to dark")
+} finally {
+ if(issues.length)console.error(issues)
+ await browser.close()
+}

@@ -1,0 +1,9 @@
+{
+  "name": "calx",
+  "slug": "calx",
+  "identifier": "top.aumnertic.cal.desk",
+  "icon": "../artwork/app.png",
+  "version": "0.5.0",
+  "main": ".",
+  "out": "dist"
+}
