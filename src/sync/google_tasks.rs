@@ -18,6 +18,7 @@ use std::collections::HashSet;
 use url::Url;
 
 pub const PROVIDER: &str = "google_tasks";
+// Keep the original marker so retries can find tasks created before the rename.
 const MARKER: &str = "[[aumn-cal:";
 
 #[derive(Clone)]

@@ -1,10 +1,12 @@
-# aumn-cal
+# calx
 
 以 SQLite 为本地事实源的日历与个人待办服务。所有 REST、UDS、CLI 和 MCP 写入先完成本地事务，Google 同步随后在后台执行。
 
+项目原名 `aumn-cal`。升级后请将命令名改为 `calx`，现有 Profile、`AUMN_CAL_*` 环境变量和数据库路径均保持不变。
+
 ## 本机启动与多 Profile
 
-`aumn-cal` 没有隐式全局默认路径或默认端口：所有命令都必须通过 `--profile <name>`（`AUMN_CAL_PROFILE`）或 `--config <path>`（`AUMN_CAL_CONFIG`；纯客户端命令也可直接传 `--socket` / `--url`）显式指定目标。每个 Profile 是位于 `~/.aumn/cal/profiles/<name>/`（可通过 `--profiles-dir` 或 `AUMN_CAL_PROFILES_DIR` 覆盖）下的自包含目录，内含各自的 `cal.toml`、`secrets.env`、`cal.db`、`cald.sock` 与 `google_oauth.json`。
+`calx` 没有隐式全局默认路径或默认端口：所有命令都必须通过 `--profile <name>`（`AUMN_CAL_PROFILE`）或 `--config <path>`（`AUMN_CAL_CONFIG`；纯客户端命令也可直接传 `--socket` / `--url`）显式指定目标。每个 Profile 是位于 `~/.aumn/cal/profiles/<name>/`（可通过 `--profiles-dir` 或 `AUMN_CAL_PROFILES_DIR` 覆盖）下的自包含目录，内含各自的 `cal.toml`、`secrets.env`、`cal.db`、`cald.sock` 与 `google_oauth.json`。
 
 前端在 `web/`（React + Vite + TypeScript + Motion），构建产物 `web/dist/` 会被编进二进制，所以编译 Rust 之前先构建一次前端：
 
@@ -13,8 +15,8 @@
 cargo build --locked --release
 
 # 初始化并启动一个自包含 Profile（自动生成 cal.toml 与 0600 的 secrets.env）
-target/release/aumn-cal --profile dev init --listen 127.0.0.1:18082
-AUMN_CAL_LOCAL_DEV=1 target/release/aumn-cal --profile dev serve
+target/release/calx --profile dev init --listen 127.0.0.1:18082
+AUMN_CAL_LOCAL_DEV=1 target/release/calx --profile dev serve
 ```
 
 线上网页通过 Cloudflare Access OIDC 验证授权邮箱，回调后签发 30 天持久化 `HttpOnly` 会话 Cookie（服务端落库 SHA-256 哈希，刷新或重开浏览器直接进入，主动退出立即吊销）；本机回环开发设 `AUMN_CAL_LOCAL_DEV=1` 后可直接打开 `http://127.0.0.1:18082/` 免密调试。网页面向桌面：左侧是「现在 / 下一个」、三合一侧栏（`待办 / 跟踪 / 目标`，支持子任务、列表筛选、优先级与跨实体跳转）和小月历，右侧可在日 / 周 / 月日历与全宽 **事项跟踪面板**、**目标面板** 之间即时切换；日程、带日期的待办和 Agent 提案都显示在同一张日历上，提案可在原位确认或忽略。在空白处拖动新建日程，把待办拖到日历上即排期。快捷键：`T` 今天、`←/→` 翻页、`D/W/M` 日历视图、`K` 跟踪面板、`G` 目标面板、`N` 新建当前视图条目、`C` 新建待办。页面和字标随二进制提供。前端开发时运行 `cd web && npm run dev`，Vite 会把 `/v1` 与 `/auth` 代理到 `127.0.0.1:18082`。
@@ -23,17 +25,17 @@ AUMN_CAL_LOCAL_DEV=1 target/release/aumn-cal --profile dev serve
 
 ```bash
 export AUMN_CAL_PROFILE=dev
-aumn-cal agenda --today --json
-aumn-cal add-event --title "会议" --start "2026-12-08 20:00" --end "2026-12-08 21:00" --remind-mins 15 --json
-aumn-cal add-todo --title "实验报告" --due "2026-12-11" --json
-aumn-cal add-goal --title "美赛冲刺" --horizon quarter --target-date "2027-02-10" --json
-aumn-cal add-tracking --title "报名通道跟进" --goal-id <goal-id> --state "等待学院通知" --json
-aumn-cal track-update <tracking-id> --state "周五晚开放缴费" --json
-aumn-cal propose --kind todo --title "核对课表" --source-ref "aumn-hub:1024" --json
-aumn-cal confirm <id> --version 1 --json
-aumn-cal complete <todo-id> --version 2 --json
-aumn-cal reminders --within-mins 20 --json
-aumn-cal import-ics ~/infra/calendar/renewals.ics --source infra_renewal
+calx agenda --today --json
+calx add-event --title "会议" --start "2026-12-08 20:00" --end "2026-12-08 21:00" --remind-mins 15 --json
+calx add-todo --title "实验报告" --due "2026-12-11" --json
+calx add-goal --title "美赛冲刺" --horizon quarter --target-date "2027-02-10" --json
+calx add-tracking --title "报名通道跟进" --goal-id <goal-id> --state "等待学院通知" --json
+calx track-update <tracking-id> --state "周五晚开放缴费" --json
+calx propose --kind todo --title "核对课表" --source-ref "aumn-hub:1024" --json
+calx confirm <id> --version 1 --json
+calx complete <todo-id> --version 2 --json
+calx reminders --within-mins 20 --json
+calx import-ics ~/infra/calendar/renewals.ics --source infra_renewal
 ```
 
 ## 数据契约
@@ -50,11 +52,11 @@ aumn-cal import-ics ~/infra/calendar/renewals.ics --source infra_renewal
 - `GET /v1/sync/stream` 接受 Bearer 凭据或网页会话 Cookie 提供 SSE。帧名为 `change`，`id` 和 JSON 的 `cursor_ms` 都是已提交的 SQLite 游标。后台同步和 REST 写入共用通知，密集提交可能合并为最新游标。重连可带 `Last-Event-ID` 或 `updated_since_ms`。浏览器据此重新读取当前视图，维护离线副本的调用方可以读取 `/v1/sync`。
 - `POST /v1/import/ics?source=infra_renewal` 可直接发送 `text/calendar`。采用 UID 去重，支持全天、IANA 时区、基础重复规则和提前提醒。重复实例例外在导出流中用 EXDATE 和独立事件表示。订阅用 `/ics/<feed-token>/calendar.ics`，应将整个链接视为凭据。
 - `POST /mcp` 接受带 Bearer 的 Streamable HTTP JSON-RPC。用 `tools/list` 获取工具契约，带 `Origin` 的请求须匹配配置中的 `mcp_origins`。
-- `/healthz` 公共响应提供服务与 Google 状态，Bearer 请求可读取队列和同步通道状态。`aumn-cal sync now` 需要 human 凭据。
+- `/healthz` 公共响应提供服务与 Google 状态，Bearer 请求可读取队列和同步通道状态。`calx sync now` 需要 human 凭据。
 
 ## Google 镜像
 
-配置 Calendar ID 和 Tasks 列表映射，在 Google Cloud 项目启用 Calendar API v3 与 Tasks API v1，使用 Desktop OAuth 客户端和已发布的同意屏幕。设置 `AUMN_CAL_GOOGLE_CLIENT_ID` 和 `AUMN_CAL_GOOGLE_CLIENT_SECRET` 后运行 `aumn-cal auth login`，在浏览器完成一次授权。随后启用 `google.enabled`。同步错误可通过 `aumn-cal sync status` 检查。
+配置 Calendar ID 和 Tasks 列表映射，在 Google Cloud 项目启用 Calendar API v3 与 Tasks API v1，使用 Desktop OAuth 客户端和已发布的同意屏幕。设置 `AUMN_CAL_GOOGLE_CLIENT_ID` 和 `AUMN_CAL_GOOGLE_CLIENT_SECRET` 后运行 `calx auth login`，在浏览器完成一次授权。随后启用 `google.enabled`。同步错误可通过 `calx sync status` 检查。
 
 日程和精确截止待办走 Calendar，日期或无截止日期的待办走 Tasks。待办的 `list_slug` 必须是 `google.task_lists` 里配置过的列表，新建或移入未配置的列表返回 HTTP 400 并列出可用列表；已存在的旧记录只要不换列表仍可编辑。精确待办的勾选在本地处理，Google Calendar 镜像随之调整提醒。Task 创建时短暂携带一个备注首行标记，用于在创建成功但 HTTP 响应丢失时找到同一条记录。Calendar 使用确定的远端创建 ID。
 
@@ -69,8 +71,8 @@ aumn-cal import-ics ~/infra/calendar/renewals.ics --source infra_renewal
 用 CLI 查询某天是否上班，或统计一段时间内的工作日数。日期区间为 `[from, to)`，最多 366 天：
 
 ```bash
-aumn-cal workdays --date 2027-01-31
-aumn-cal workdays --from 2027-01-01 --to 2027-02-01 --json
+calx workdays --date 2027-01-31
+calx workdays --from 2027-01-01 --to 2027-02-01 --json
 ```
 
 结果包含 `working_days`、`days_off` 和逐日明细 `days`。命中例外的日期标为 `source: "notice"`，其余标为 `"weekday_fallback"`，按周一至周五上班推算。`fallback_days` 是推算的天数；接口不区分「该日无例外」与「当年通知尚未加载」，不能把推算值当成官方确认。

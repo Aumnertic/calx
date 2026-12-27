@@ -32,13 +32,13 @@ function Brand() {
       <span className="brand-mark">
         <img src="/cal-mark.svg" width="17" height="17" alt="" />
       </span>
-      <span className="brand-name">Cal</span>
+      <span className="brand-name">calx</span>
       <button
         type="button"
         className="conn"
         data-state={connection}
         title={connection === "online" ? "点击退出登录" : CONNECTION_LABEL[connection]}
-        onClick={() => { if (getState().authenticated && confirm("退出当前 Cal 登录会话？")) void logout(); }}
+        onClick={() => { if (getState().authenticated && confirm("退出当前 calx 登录会话？")) void logout(); }}
       >
         <i />{CONNECTION_LABEL[connection]}
       </button>

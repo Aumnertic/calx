@@ -70,7 +70,7 @@ impl OAuth {
         let (id, secret) = self.client_secrets()?;
         let _lock = lock(path).await?;
         let current =
-            load(path)?.context("Google authorization missing; run aumn-cal auth login")?;
+            load(path)?.context("Google authorization missing; run calx auth login")?;
         if usable(Some(&current), rejected) {
             return Ok(current.access_token);
         }
@@ -100,7 +100,7 @@ impl OAuth {
             let status = reply.status();
             let body: serde_json::Value = reply.json().await.unwrap_or_default();
             let reason = match body["error"].as_str() {
-                Some("invalid_grant") => "invalid_grant; reauthorize with aumn-cal auth login",
+                Some("invalid_grant") => "invalid_grant; reauthorize with calx auth login",
                 Some("invalid_client") => "invalid_client; check the Google OAuth client settings",
                 _ => "token exchange rejected",
             };

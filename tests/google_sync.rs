@@ -1,4 +1,4 @@
-use aumn_cal::{
+use calx::{
     auth::Tokens,
     config::{self, Config, Google},
     db::{self, Db},
@@ -821,7 +821,7 @@ async fn oauth_login_checks_state_and_exchanges_the_pkce_code() {
     )
     .unwrap();
     let mut child = ChildGuard(
-        Command::new(env!("CARGO_BIN_EXE_aumn-cal"))
+        Command::new(env!("CARGO_BIN_EXE_calx"))
             .arg("--config")
             .arg(path)
             .args(["auth", "login"])
@@ -1428,7 +1428,7 @@ async fn google_tasks_phone_completion_and_deletion_touch_linked_goal_sync_curso
         || {
             local
                 .db
-                .read(|conn| Ok(aumn_cal::todos::Todo::get(conn, tid)?.status == "done"))
+                .read(|conn| Ok(calx::todos::Todo::get(conn, tid)?.status == "done"))
                 .unwrap()
         },
         Duration::from_secs(3),
@@ -1457,7 +1457,7 @@ async fn google_tasks_phone_completion_and_deletion_touch_linked_goal_sync_curso
         || {
             local
                 .db
-                .read(|conn| Ok(aumn_cal::todos::Todo::get(conn, tid)?.status == "cancelled"))
+                .read(|conn| Ok(calx::todos::Todo::get(conn, tid)?.status == "cancelled"))
                 .unwrap()
         },
         Duration::from_secs(3),

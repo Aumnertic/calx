@@ -24,7 +24,7 @@ test "$(id -u)" = 0
 cd "$stage"
 sha256sum -c transfer.sha256
 mkdir -p package
-tar --extract --gzip --file aumn-cal-release.tar.gz --directory package --no-same-owner --no-same-permissions
+tar --extract --gzip --file calx-release.tar.gz --directory package --no-same-owner --no-same-permissions
 test "$(cat package/REVISION)" = "$revision"
 (cd package && sha256sum -c SHA256SUMS)
 package=$stage/package
@@ -44,7 +44,7 @@ for profile in "${profiles[@]}"; do
     pdir="$profiles_root/$profile"
     if [ ! -f "$pdir/cal.toml" ] || [ ! -f "$pdir/secrets.env" ]; then
         echo "Profile '$profile' is not initialized at $pdir (expected cal.toml and secrets.env)." >&2
-        echo "Initialize it first with: sudo -u aumn-cal aumn-cal --profiles-dir $profiles_root --profile $profile init --listen 127.0.0.1:<port>" >&2
+        echo "Initialize it first with: sudo -u aumn-cal calx --profiles-dir $profiles_root --profile $profile init --listen 127.0.0.1:<port>" >&2
         exit 1
     fi
     chmod 0710 "$pdir"
@@ -54,18 +54,20 @@ done
 
 release=/opt/aumn-cal/releases/$revision
 install -d -m 0755 /opt/aumn-cal/bin "$release" /usr/local/libexec/aumn-cal
-install -m 0755 "$package/aumn-cal" "$release/aumn-cal"
+install -m 0755 "$package/calx" "$release/calx"
 install -m 0644 "$package/REVISION" "$package/SHA256SUMS" "$release/"
 (cd "$release" && sha256sum -c SHA256SUMS)
-"$release/aumn-cal" --version
+"$release/calx" --version
 
-stable=/usr/local/bin/aumn-cal
-if [ -e "$stable" ] || [ -L "$stable" ]; then
-    test "$(readlink "$stable")" = /opt/aumn-cal/bin/aumn-cal
-else
-    ln -s /opt/aumn-cal/bin/aumn-cal "$stable"
-fi
-ln -sfn "$release/aumn-cal" /opt/aumn-cal/bin/.aumn-cal-next
+# Keep one atomic release switch for both command names and existing service units.
+for stable in /usr/local/bin/calx /usr/local/bin/aumn-cal; do
+    if [ -e "$stable" ] || [ -L "$stable" ]; then
+        test "$(readlink "$stable")" = /opt/aumn-cal/bin/aumn-cal
+    else
+        ln -s /opt/aumn-cal/bin/aumn-cal "$stable"
+    fi
+done
+ln -sfn "$release/calx" /opt/aumn-cal/bin/.aumn-cal-next
 mv -Tf /opt/aumn-cal/bin/.aumn-cal-next /opt/aumn-cal/bin/aumn-cal
 
 install -m 0755 "$package/deploy/backup.sh" /usr/local/libexec/aumn-cal/backup
@@ -113,7 +115,7 @@ PY
         sleep 1
     done
     jq -e 'select(.status=="ok")' "$health_file"
-    test "$(readlink "/proc/$(systemctl show -p MainPID --value "$unit")/exe")" = "$release/aumn-cal"
+    test "$(readlink "/proc/$(systemctl show -p MainPID --value "$unit")/exe")" = "$release/calx"
     test "$(stat -c '%U:%G:%a' "$socket_path")" = aumn-cal:aumn-cal:660
     test "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://${listen_addr}/v1/agenda")" = 401
     sed -n 's/^AUMN_CAL_HUMAN_TOKEN=/Authorization: Bearer /p' "$pdir/secrets.env" |

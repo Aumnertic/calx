@@ -1,5 +1,5 @@
 [Unit]
-Description=Snapshot the aumn-cal SQLite database (%i)
+Description=Snapshot the calx SQLite database (%i)
 After=aumn-cal@%i.service
 ConditionPathExists=/var/lib/aumn-cal/profiles/%i/cal.toml
 

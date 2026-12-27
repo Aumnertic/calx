@@ -153,7 +153,7 @@ export async function bootstrap() {
     if (epoch !== sessionEpoch) return;
     const unauthorized = error instanceof ApiError && (error.status === 401 || error.status === 403);
     expireSession(
-      unauthorized ? "请使用授权邮箱通过 Cloudflare Access 登录。" : "暂时无法连接 Cal，请刷新重试。",
+      unauthorized ? "请使用授权邮箱通过 Cloudflare Access 登录。" : "暂时无法连接 calx，请刷新重试。",
       "/auth/login",
     );
   }

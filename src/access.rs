@@ -448,7 +448,7 @@ impl Service {
                 ep.secure_cookie,
                 StatusCode::FORBIDDEN,
                 "当前邮箱未获授权",
-                "该账号不在 Cal 允许访问的邮箱列表中。",
+                "该账号不在 calx 允许访问的邮箱列表中。",
             );
         }
 
@@ -849,7 +849,7 @@ fn clear_oidc_and_render_error(
     detail: &str,
 ) -> Result<Response> {
     let html = format!(
-        r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · Cal</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f5f1e9;color:#23211d;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}}.card{{max-width:360px;width:100%;padding:28px 26px;border:1px solid #e7e0d3;border-radius:20px;background:#fffdf9;box-shadow:0 12px 36px #3a2f1f1a;text-align:center}}h1{{margin:0 0 8px;font-size:20px}}p{{margin:0 0 20px;color:#8b8478;font-size:13px}}a{{display:inline-block;padding:10px 18px;border-radius:9px;background:#c0462f;color:#fff;font-weight:600;text-decoration:none}}a:hover{{background:#a63a26}}</style></head><body><main class="card"><h1>{title}</h1><p>{detail}</p><a href="/auth/login?prompt=login">使用 Cloudflare Access 重新登录</a></main></body></html>"#
+        r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · calx</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f5f1e9;color:#23211d;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}}.card{{max-width:360px;width:100%;padding:28px 26px;border:1px solid #e7e0d3;border-radius:20px;background:#fffdf9;box-shadow:0 12px 36px #3a2f1f1a;text-align:center}}h1{{margin:0 0 8px;font-size:20px}}p{{margin:0 0 20px;color:#8b8478;font-size:13px}}a{{display:inline-block;padding:10px 18px;border-radius:9px;background:#c0462f;color:#fff;font-weight:600;text-decoration:none}}a:hover{{background:#a63a26}}</style></head><body><main class="card"><h1>{title}</h1><p>{detail}</p><a href="/auth/login?prompt=login">使用 Cloudflare Access 重新登录</a></main></body></html>"#
     );
     let mut response = Response::new(axum::body::Body::from(html));
     *response.status_mut() = status;

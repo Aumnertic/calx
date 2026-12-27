@@ -818,7 +818,7 @@ pub fn action(db: &Db, id: &str, action: &str, request: TrackingAction) -> Resul
 
 /// Idempotent mirror endpoint used by `aumn-agent` to synchronize `tracked_items` and
 /// `tracked_item_updates` into `cal.db` without failing on missing cross-DB references
-/// or clobbering newer edits made directly in the `aumn-cal` Web UI.
+/// or clobbering newer edits made directly in the `calx` Web UI.
 pub fn sync_from_agent(
     db: &Db,
     mut payload: SyncTrackedRequest,

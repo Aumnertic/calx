@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-cal_bin=${AUMN_CAL_BIN:-/usr/local/bin/aumn-cal}
+cal_bin=${AUMN_CAL_BIN:-/usr/local/bin/calx}
 
 if [ -n "${AUMN_CAL_CONFIG:-}" ] && [ -n "${AUMN_CAL_PROFILE:-}" ]; then
     echo "Specify only one of AUMN_CAL_PROFILE or AUMN_CAL_CONFIG" >&2

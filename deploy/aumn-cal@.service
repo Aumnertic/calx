@@ -1,5 +1,5 @@
 [Unit]
-Description=Aumn local calendar and todos (%i)
+Description=calx local calendar and todos (%i)
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=/var/lib/aumn-cal/profiles/%i/cal.toml
@@ -11,7 +11,7 @@ Group=aumn-cal
 Environment=AUMN_CAL_PROFILES_DIR=/var/lib/aumn-cal/profiles
 EnvironmentFile=-/var/lib/aumn-cal/profiles/%i/secrets.env
 WorkingDirectory=/var/lib/aumn-cal/profiles/%i
-ExecStart=/usr/local/bin/aumn-cal --profiles-dir /var/lib/aumn-cal/profiles --profile %i serve
+ExecStart=/usr/local/bin/calx --profiles-dir /var/lib/aumn-cal/profiles --profile %i serve
 Restart=on-failure
 RestartSec=3
 ReadWritePaths=/var/lib/aumn-cal/profiles/%i

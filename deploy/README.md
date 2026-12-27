@@ -1,6 +1,8 @@
 # 东京部署（自包含多 Profile）
 
-`aumn-cal` 采用**进程级多实例 + 自包含单目录 Profile** 部署模型，没有任何隐式全局配置或默认端口假设。每个 Profile 拥有独立的配置、密钥、SQLite 数据库、UDS 套接字、回环端口、Google OAuth 凭据与备份目录，可将不同 Profile 的 Web 端分别绑定到不同域名。
+`calx` 采用**进程级多实例 + 自包含单目录 Profile** 部署模型，没有任何隐式全局配置或默认端口假设。每个 Profile 拥有独立的配置、密钥、SQLite 数据库、UDS 套接字、回环端口、Google OAuth 凭据与备份目录，可将不同 Profile 的 Web 端分别绑定到不同域名。
+
+发布包中的二进制为 `calx`。安装脚本使 `/usr/local/bin/calx` 和旧入口 `/usr/local/bin/aumn-cal` 指向同一版本。为兼容现有部署，服务账号、systemd 单元、数据目录及环境变量沿用原名。
 
 ## 目录结构与服务模板
 
@@ -34,7 +36,7 @@ systemd 使用模板单元按 Profile 实例隔离（通过 `ProtectSystem=stric
 
    ```bash
    sudo install -d -m 0710 -o aumn-cal -g aumn-cal /var/lib/aumn-cal /var/lib/aumn-cal/profiles
-   sudo -u aumn-cal /usr/local/bin/aumn-cal \
+   sudo -u aumn-cal /usr/local/bin/calx \
      --profiles-dir /var/lib/aumn-cal/profiles \
      --profile personal \
      init --listen 127.0.0.1:18082 --timezone Asia/Shanghai
@@ -72,7 +74,7 @@ deploy/release.sh gcp personal work
 ```bash
 sudo systemd-run --wait --pty --collect --unit=aumn-cal-auth-personal \
   -p User=aumn-cal -p Group=aumn-cal \
-  /usr/local/bin/aumn-cal \
+  /usr/local/bin/calx \
   --profiles-dir /var/lib/aumn-cal/profiles \
   --profile personal \
   auth login --callback-port 8765

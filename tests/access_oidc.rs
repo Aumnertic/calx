@@ -1,4 +1,4 @@
-use aumn_cal::{
+use calx::{
     auth::Tokens,
     config::{Access, Config},
     db::{self, Db},

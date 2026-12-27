@@ -769,7 +769,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     lock_path.push(".daemon.lock");
     let lock = db::lock_file(&PathBuf::from(lock_path))?;
     lock.try_lock()
-        .context("another aumn-cal daemon uses this database")?;
+        .context("another calx daemon uses this database")?;
     let tcp = TcpListener::bind(listen)
         .await
         .context("bind HTTP listener")?;
@@ -805,7 +805,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         app_config.workdays.clone(),
         app_config.timezone.clone(),
     )?;
-    tracing::info!(listen=%tcp.local_addr()?, socket=%socket.display(), "aumn-cal listening");
+    tracing::info!(listen=%tcp.local_addr()?, socket=%socket.display(), "calx listening");
     let signal = tokio::spawn(async move {
         let mut terminate =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

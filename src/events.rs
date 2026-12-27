@@ -292,7 +292,7 @@ impl Event {
         let id = db::new_id();
         let now = db::change_time(tx)?;
         let event = Self {
-            ics_uid: uid.unwrap_or_else(|| format!("{id}@aumn-cal")),
+            ics_uid: uid.unwrap_or_else(|| format!("{id}@calx")),
             id,
             source: source.into(),
             external_id: request.external_id,

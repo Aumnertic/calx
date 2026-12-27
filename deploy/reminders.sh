@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cal_bin=${AUMN_CAL_BIN:-/usr/local/bin/aumn-cal}
+cal_bin=${AUMN_CAL_BIN:-/usr/local/bin/calx}
 
 if [ "$#" -eq 1 ]; then
     case "$1" in

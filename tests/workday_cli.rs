@@ -1,4 +1,4 @@
-use aumn_cal::{
+use calx::{
     auth::Tokens,
     config::Config,
     db::Db,
@@ -11,7 +11,7 @@ use tokio::net::TcpListener;
 
 fn run(url: &str, args: &[&str]) -> Output {
     let config = tempfile::NamedTempFile::new().unwrap();
-    Command::new(env!("CARGO_BIN_EXE_aumn-cal"))
+    Command::new(env!("CARGO_BIN_EXE_calx"))
         .env_clear()
         .env("AUMN_CAL_TOKEN", "agent-test")
         .arg("--config")
@@ -107,7 +107,7 @@ fn cli_rejects_invalid_dates_and_ranges_before_calling_the_service() {
         let output = run("http://127.0.0.1:0", &args);
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{args:?}");
-        assert!(!error.contains("call aumn-cal"), "{args:?}: {error}");
+        assert!(!error.contains("call calx"), "{args:?}: {error}");
     }
 }
 

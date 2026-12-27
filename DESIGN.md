@@ -1,4 +1,4 @@
-# aumn-cal 统一大日历与个人 Todo 系统设计（DESIGN.md）
+# calx 统一大日历与个人 Todo 系统设计（DESIGN.md）
 
 > **一句话定位**：运行在东京主力机（`tokyo`）上的纯确定性统一大日历与个人 Todo 独立服务——以本地 SQLite（`cal.db`）为唯一事实源，在服务内部后台自闭环双向同步 **Google Calendar** 与 **Google Tasks**，并通过**单二进制三形态（本机 UDS/REST + `.ics` + 同二进制 CLI + `/mcp`）**支撑 [aumn-agent](../aumn-agent/DESIGN.md)、Bash Hooks、Codex 沙箱与手机/桌面客户端。
 
@@ -8,13 +8,13 @@
 
 1. **为什么独立为单独服务（与 `aumn-hub`、`aumn-agent` 解耦）？**
    - `aumn-hub` 是无外部凭据的纯只追加消息收件箱；而大日历与个人 Todo 涉及有状态的乐观锁状态机、OAuth Refresh Token 轮转、Google Webhook `watch` 续期与冲突防回环。
-   - 独立为 `~/projects/Self/aumn-cal`（独占 `cal.db` 与 `/run/aumn-cal/cald.sock`）后，外部同步状态与消息收件、Agent 提示词实验互不牵连。
+   - 独立为 `~/projects/Self/calx`（独占 `cal.db` 与 `/run/aumn-cal/cald.sock`）后，外部同步状态与消息收件、Agent 提示词实验互不牵连。
 2. **本地唯一事实源 + 异步后台镜像（`<5ms` 本地响应）**：
    - 所有来自 `aumn-agent`、CLI 或自研客户端的读写只操作本地 `cal.db` 并顺手记一条 `sync_outbox`（`<5ms` 瞬时返回），绝不让 Google API 的网络抖动阻塞聊天窗口或按钮回调。
    - 后台同步协程异步消费 `sync_outbox` 推送至 Google，并通过 Webhook / 自适应轮询拉回你在手机 Google 日历 / Google Tasks 原生客户端里的改动。
 3. **单二进制三形态输出**：
    - **本机 UDS `/run/aumn-cal/cald.sock` + HTTP REST（`:18082`）+ `.ics` 订阅**：供 `aumn-agent` 极薄原生工具 `cal` 一步秒调（免加载 Skill，0 Prefix Cache 抖动）及手机系统日历订阅；
-   - **同二进制薄 CLI**（`aumn-cal agenda / todos / add / propose / confirm / complete --json`）：供 `aumn-agent` 的临期提醒 Bash Hook 与 Codex 沙箱直接调用；
+   - **同二进制薄 CLI**（`calx agenda / todos / add / propose / confirm / complete --json`）：供 `aumn-agent` 的临期提醒 Bash Hook 与 Codex 沙箱直接调用；
    - **无状态 `POST /mcp`**：供桌面端 Claude Code / Antigravity 等外部客户端直连（`aumn-agent` 自身不挂载该 MCP）。
 
 ---
@@ -23,7 +23,7 @@
 
 针对两个官方 API 的底层约束，在服务内部采用**按时间语义分流镜像 + 未确认隔离**：
 
-| 维度 | Google Calendar API v3 | Google Tasks API v1（Google Todo） | `aumn-cal` 同步设计对策 |
+| 维度 | Google Calendar API v3 | Google Tasks API v1（Google Todo） | `calx` 同步设计对策 |
 | :--- | :--- | :--- | :--- |
 | **变更通知** | 支持 **`events.watch` Webhook**（变更几秒内向 `POST /webhooks/google-cal` 发空包唤醒，通道约 7 天过期）。 | **无 Webhook / 无推送**。 | Calendar 走 Webhook 秒级唤醒 + 后台每 5 天自动续期 `watch`；Tasks 走后台自适应轮询（活跃期 2~5m，夜间/静默期降频）。 |
 | **增量机制** | 原生 **`syncToken`**（返回增量变更与 `"status": "cancelled"` 删除墓碑；过期返 `410 Gone`）。 | **无 `syncToken`**，仅支持 `updatedMin=<RFC3339>`。 | Calendar 存 `nextSyncToken`（遇 `410` 自动清空回退全量重拉）；Tasks 传 `updatedMin` + `showCompleted=true&showHidden=true&showDeleted=true` 并配合低频全量对账。 |
@@ -31,14 +31,14 @@
 | **防回环与溯源** | 支持 `etag` 与隐藏 KV **`extendedProperties.private`**。 | 支持 `etag`，无隐藏自定义字段。 | 本地维护 `sync_bindings(local_id, remote_id, last_etag)`，Calendar 额外写入 `private: {aumn_id, aumn_ver}`；收到远端变更若 `etag` 与上次推送返回值一致则直接静默跳过（Echo Suppression）。 |
 | **防污染门禁** | — | — | Agent 从群聊被动提炼的 **`tentative`（待确认提案）仅存本地 `cal.db`**（推 TG 确认卡），用户点确认转为 `confirmed` / `todo` 后才写入 `sync_outbox` 同步上云。 |
 
-> **GCP OAuth 长期凭据配置要点**：Google Cloud 项目的 OAuth 同意屏幕若处于 `Testing` 状态，Refresh Token 会在 **7 天后强制失效**（报 `invalid_grant`）。初始化时须在 GCP 控制台点击 **Publish App 切换至 `In production`**（个人自用无需提交官方应用审核，首次浏览器授权点“高级 -> 继续前往”即可签发长期有效的 Refresh Token，通过 `aumn-cal auth login` 独立落盘并加 `flock` 锁保护）。
+> **GCP OAuth 长期凭据配置要点**：Google Cloud 项目的 OAuth 同意屏幕若处于 `Testing` 状态，Refresh Token 会在 **7 天后强制失效**（报 `invalid_grant`）。初始化时须在 GCP 控制台点击 **Publish App 切换至 `In production`**（个人自用无需提交官方应用审核，首次浏览器授权点“高级 -> 继续前往”即可签发长期有效的 Refresh Token，通过 `calx auth login` 独立落盘并加 `flock` 锁保护）。
 
 ---
 
 ## 2. 项目目录结构
 
 ```text
-~/projects/Self/aumn-cal/
+~/projects/Self/calx/
 ├── Cargo.toml                   # edition = "2024"，依赖 axum / tokio / clap / rusqlite / reqwest / jiff / uuid
 ├── DESIGN.md                    # 本设计文档
 ├── PLAN.md                      # 落地执行计划
@@ -47,7 +47,7 @@
 ├── migrations/
 │   └── 0001_init.sql            # cal.db 初始化 Schema
 └── src/
-    ├── main.rs                  # clap 入口：`aumn-cal serve` + `auth` + `agenda/todos/add/propose/confirm/...` CLI
+    ├── main.rs                  # clap 入口：`calx serve` + `auth` + `agenda/todos/add/propose/confirm/...` CLI
     ├── lib.rs                   # 应用组装入口
     ├── config.rs                # cal.toml 解析
     ├── error.rs                 # 统一结构化错误响应
@@ -210,17 +210,17 @@ CREATE INDEX idx_sync_outbox_due ON sync_outbox(next_retry_at_ms ASC, id ASC);
 ### 4.2 同二进制 CLI 子命令（强制显式目标，供 Bash Hooks 与 Codex Worker 直接调用）
 
 ```bash
-aumn-cal --profile personal init --listen 127.0.0.1:18082
-aumn-cal --profile personal serve
-aumn-cal --profile personal auth login                # 完成该 Profile 独立的 Google OAuth 授权
-aumn-cal --profile personal agenda --today --json     # 一步查看今日日程 + 到期待办（也可 export AUMN_CAL_PROFILE=personal）
-aumn-cal --profile personal reminders --within-mins 15 --json
-aumn-cal --profile personal todos --status todo --json
-aumn-cal --profile personal add-event --title "组会" --start "2026-12-08 20:00" --end "2026-12-08 21:00" --json
-aumn-cal --profile personal add-todo --title "交实验报告" --due "2026-12-11" --json
-aumn-cal --profile personal propose --kind event --title "美赛答辩" --start "..." --source-ref "aumn-hub:1024" --json
-aumn-cal --profile personal confirm <id> / complete <todo_id> / restore <event_id>
-aumn-cal --profile personal sync now                  # 手动立即触发一次 Google 双向同步对账
+calx --profile personal init --listen 127.0.0.1:18082
+calx --profile personal serve
+calx --profile personal auth login                # 完成该 Profile 独立的 Google OAuth 授权
+calx --profile personal agenda --today --json     # 一步查看今日日程 + 到期待办（也可 export AUMN_CAL_PROFILE=personal）
+calx --profile personal reminders --within-mins 15 --json
+calx --profile personal todos --status todo --json
+calx --profile personal add-event --title "组会" --start "2026-12-08 20:00" --end "2026-12-08 21:00" --json
+calx --profile personal add-todo --title "交实验报告" --due "2026-12-11" --json
+calx --profile personal propose --kind event --title "美赛答辩" --start "..." --source-ref "aumn-hub:1024" --json
+calx --profile personal confirm <id> / complete <todo_id> / restore <event_id>
+calx --profile personal sync now                  # 手动立即触发一次 Google 双向同步对账
 ```
 
 ---

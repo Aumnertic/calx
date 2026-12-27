@@ -1,4 +1,4 @@
-# aumn-cal 执行计划（PLAN.md）
+# calx 执行计划（PLAN.md）
 
 > 对应系统设计：[DESIGN.md](DESIGN.md) · 兄弟消息网关：[../aumn-hub/PLAN.md](../aumn-hub/PLAN.md) · 下游助理项目：[../aumn-agent/TODO.md](../aumn-agent/TODO.md)
 
@@ -6,17 +6,17 @@
 
 ## Phase 1：本地统一大日历 & Todo 核心底座（SQLite + REST/UDS + `.ics` + CLI + `/mcp`）
 
-- [x] **1.1 初始化 `aumn-cal` 单二进制工程**
-  - 建立 `~/projects/Self/aumn-cal` Git 仓库（`edition = "2024"`），引入 `axum`、`tokio`、`clap`、`rusqlite (bundled)`、`reqwest`、`jiff`、`uuid` 与统一错误模型。
+- [x] **1.1 初始化 `calx` 单二进制工程**
+  - 建立 `~/projects/Self/calx` Git 仓库（`edition = "2024"`），引入 `axum`、`tokio`、`clap`、`rusqlite (bundled)`、`reqwest`、`jiff`、`uuid` 与统一错误模型。
 - [x] **1.2 `cal.db` 核心表与乐观锁状态机**
   - 落地 `migrations/0001_init.sql`（`calendar_events`、`calendar_event_revisions`、`todos`、`sync_channels`、`sync_bindings`、`sync_outbox`）；
   - 实现 `tentative -> confirmed` 防污染状态流转、`version` 乐观锁更新、前置快照留存与 `/restore` 一键撤回。
 - [x] **1.3 聚合视图、`.ics`、同二进制 CLI 与 `/mcp`**
   - 实现 `/v1/agenda`（含基础 `rrule` 展开 + 待办聚合）、`/v1/reminders/due`、`/v1/events/*`、`/v1/todos/*`；
   - 实现 `.ics` 幂等导入（兼容 `~/infra/calendar/renewals.ics`）与 `/ics/:feed_token/calendar.ics` 只读订阅；
-  - 实现同二进制 CLI（`aumn-cal agenda / reminders / todos / add-* / propose / confirm / complete`）与无状态 `POST /mcp`。
+  - 实现同二进制 CLI（`calx agenda / reminders / todos / add-* / propose / confirm / complete`）与无状态 `POST /mcp`。
 
-**验收标准**：本地集成测试全绿（`409` 乐观锁冲突、`/restore` 回滚、`tentative` 隔离、`.ics` 导入导出）；CLI `aumn-cal agenda --today --json` `<5ms` 响应。
+**验收标准**：本地集成测试全绿（`409` 乐观锁冲突、`/restore` 回滚、`tentative` 隔离、`.ics` 导入导出）；CLI `calx agenda --today --json` `<5ms` 响应。
 
 本机 release 以 1,000 条历史日程和 20 条待办运行 200 次，agenda CLI p95 为 4.295 ms（含启动）。复用 UDS 连接的提醒接口 p95 为 0.098 ms。
 
@@ -26,7 +26,7 @@
 
 - [ ] **2.1 Google OAuth 2.0 长期凭据管理**
   - GCP 项目配置 Calendar API v3 与 Tasks API v1，OAuth 同意屏幕发布为 `In production`（免审核个人自用，规避 `Testing` 7 天过期）；
-  - 已实现 `aumn-cal auth login` 和带 `flock` 的 Token 自动刷新器，已用本机 OAuth 替身验证 PKCE、state 和 Refresh Token 轮转。GCP 项目配置与真实授权待实机联调。
+  - 已实现 `calx auth login` 和带 `flock` 的 Token 自动刷新器，已用本机 OAuth 替身验证 PKCE、state 和 Refresh Token 轮转。GCP 项目配置与真实授权待实机联调。
 - [x] **2.2 `SyncOutbox` 异步上行推送与 `etag` 防回环**
   - 本地 `confirmed` 日程/精确时刻事项与 `todo/done` 待办变更自动入队 `sync_outbox`；
   - 后台协程按分流规则推送至 Google Calendar（携带 `extendedProperties.private` `aumn_id/aumn_ver`）或 Google Tasks，落库最新 `etag` 至 `sync_bindings`。

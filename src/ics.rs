@@ -491,7 +491,7 @@ pub fn export(db: &Db) -> Result<String> {
         ))
     })?;
     let mut output = String::from(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//aumnertic//aumn-cal//EN\r\nCALSCALE:GREGORIAN\r\n",
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//aumnertic//calx//EN\r\nCALSCALE:GREGORIAN\r\n",
     );
     let mut zones = BTreeMap::<&str, (i64, i64)>::new();
     for event in &events {

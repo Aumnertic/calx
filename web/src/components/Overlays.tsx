@@ -46,7 +46,7 @@ export function AccessGate() {
             <span className="gate-mark">
               <img src="/cal-mark.svg" width="28" height="28" alt="" />
             </span>
-            <h1>连接 Cal</h1>
+            <h1>连接 calx</h1>
             <p>{notice || "使用 Cloudflare Access 验证授权邮箱后进入。"}</p>
             <a href={reloginUrl} className="btn primary block">使用 Cloudflare Access 登录</a>
           </motion.div>

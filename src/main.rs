@@ -1,4 +1,4 @@
-use aumn_cal::cli::Cli;
+use calx::cli::Cli;
 use clap::Parser;
 
 fn main() -> anyhow::Result<()> {

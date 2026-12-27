@@ -835,7 +835,7 @@ impl Request<'_> {
             Transport::Unix(path) => {
                 tokio::time::timeout(Duration::from_secs(15), self.send_unix(path))
                     .await
-                    .context("aumn-cal Unix socket request timed out")?
+                    .context("calx Unix socket request timed out")?
             }
         }
     }
@@ -932,20 +932,20 @@ impl Client {
     }
 
     async fn send(request: Request<'_>) -> Result<Value> {
-        Self::decode(request.send().await.context("call aumn-cal")?)
+        Self::decode(request.send().await.context("call calx")?)
     }
 
     fn decode(reply: Reply) -> Result<Value> {
         let status = reply.status;
         let body: Value = serde_json::from_slice(&reply.body)
-            .with_context(|| format!("read aumn-cal response (HTTP {status})"))?;
+            .with_context(|| format!("read calx response (HTTP {status})"))?;
         if !status.is_success() {
             bail!(
                 "HTTP {}: {}",
                 status.as_u16(),
                 body["error"]["message"]
                     .as_str()
-                    .unwrap_or("aumn-cal request failed")
+                    .unwrap_or("calx request failed")
             );
         }
         Ok(body)

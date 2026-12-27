@@ -1,4 +1,4 @@
-use aumn_cal::{
+use calx::{
     auth::Tokens,
     config::Config,
     db::{self, Db},
@@ -166,9 +166,9 @@ async fn sse_reports_committed_changes_and_resumes_from_a_previous_cursor() {
         .await
         .into_body();
 
-    let rolled_back: aumn_cal::error::Result<()> = db.write(|tx| {
+    let rolled_back: calx::error::Result<()> = db.write(|tx| {
         db::change_time(tx)?;
-        Err(aumn_cal::error::Error::conflict("rollback"))
+        Err(calx::error::Error::conflict("rollback"))
     });
     assert!(rolled_back.is_err());
     assert!(
@@ -624,7 +624,7 @@ async fn todo_lifecycle_and_one_level() {
 #[tokio::test]
 async fn free_slots_merge_busy_intervals_and_match_mcp_without_writes() {
     let (db, app) = server();
-    let at = |n: i64| n * aumn_cal::time::MINUTE_MS;
+    let at = |n: i64| n * calx::time::MINUTE_MS;
     // Clipped ends, containment, adjacency, and overlap. Zero-duration
     // reminders and tentative proposals must not split the 30..90 gap.
     for (start, end) in [
@@ -711,7 +711,7 @@ async fn free_slots_merge_busy_intervals_and_match_mcp_without_writes() {
 
 #[tokio::test]
 async fn free_slots_use_the_actual_civil_boundaries_of_recurring_all_day_events() {
-    use aumn_cal::time;
+    use calx::time;
     let (_, app) = server();
     let zone = time::zone("America/New_York").unwrap();
     let at = |text| time::parse_in(text, &zone).unwrap();
@@ -769,7 +769,7 @@ async fn free_slots_require_a_valid_bounded_window_and_minimum() {
 
 #[tokio::test]
 async fn recurring_window_and_reminder_use_civil_time_and_exclude_start_boundary() {
-    use aumn_cal::{time, views};
+    use calx::{time, views};
     let (db, app) = server();
     let zone = time::zone("America/New_York").unwrap();
     let instant = |text| time::parse_in(text, &zone).unwrap();
@@ -874,6 +874,7 @@ async fn mcp_initializes_and_runs_tools_over_streamable_http() {
     )
     .await;
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(init["result"]["serverInfo"]["name"], "calx");
     let (status, body) = send(
         &app,
         "POST",
@@ -963,7 +964,7 @@ fn real_cli_uses_unix_socket_and_online_backup() {
         ),
     )
     .unwrap();
-    let bin = env!("CARGO_BIN_EXE_aumn-cal");
+    let bin = env!("CARGO_BIN_EXE_calx");
     let command = || {
         let mut process = Command::new(bin);
         process
@@ -1032,7 +1033,7 @@ fn real_cli_uses_unix_socket_and_online_backup() {
 
 #[tokio::test]
 async fn timed_ics_import_and_floating_recurrence_export() {
-    use aumn_cal::{time, views};
+    use calx::{time, views};
     let (db, app) = server();
     let input = concat!(
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:utc@example\r\n",
@@ -1067,7 +1068,8 @@ async fn timed_ics_import_and_floating_recurrence_export() {
     .unwrap();
     assert_eq!(agenda.events.len(), 3);
     assert_eq!(agenda.events[0].event.fields.start(), start);
-    let export = aumn_cal::ics::export(&db).unwrap();
+    let export = calx::ics::export(&db).unwrap();
+    assert!(export.contains("PRODID:-//aumnertic//calx//EN"));
     assert!(export.contains("BEGIN:VTIMEZONE\r\nTZID:America/New_York"));
     assert!(export.contains("DTSTART;TZID=America/New_York:20270307T090000"));
     assert!(export.contains("DTSTART:20270307T140000Z"));
@@ -1141,7 +1143,7 @@ fn cli_rejects_implicit_global_targets_and_isolates_self_contained_profiles() {
     let profiles_dir = temp.path().join("profiles");
     let unrelated_cwd = temp.path().join("unrelated-cwd");
     std::fs::create_dir_all(&unrelated_cwd).unwrap();
-    let bin = env!("CARGO_BIN_EXE_aumn-cal");
+    let bin = env!("CARGO_BIN_EXE_calx");
 
     let clean_cmd = || {
         let mut cmd = Command::new(bin);
@@ -1336,7 +1338,7 @@ fn cli_rejects_implicit_global_targets_and_isolates_self_contained_profiles() {
     assert_eq!(w_list["todos"][0]["title"], "Quarterly review");
 
     // Cross-profile token isolation: personal's human token cannot read work's socket.
-    let personal_secrets = aumn_cal::config::read_secrets_env(&profiles_dir.join("personal/secrets.env")).unwrap();
+    let personal_secrets = calx::config::read_secrets_env(&profiles_dir.join("personal/secrets.env")).unwrap();
     let personal_human = &personal_secrets["AUMN_CAL_HUMAN_TOKEN"];
     let cross = clean_cmd()
         .arg("--socket")

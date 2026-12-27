@@ -81,7 +81,7 @@ pub async fn request(
                 .as_str()
                 .filter(|value| PROTOCOLS.contains(value))
                 .unwrap_or(PROTOCOLS[0]);
-            json!({"protocolVersion":version,"serverInfo":{"name":"aumn-cal","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}})
+            json!({"protocolVersion":version,"serverInfo":{"name":env!("CARGO_PKG_NAME"),"version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}})
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools":tools()}),

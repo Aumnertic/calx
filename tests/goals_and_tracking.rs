@@ -1,4 +1,4 @@
-use aumn_cal::{
+use calx::{
     auth::Tokens,
     config::Config,
     db::Db,
@@ -500,7 +500,7 @@ async fn tracking_timeline_backfill_dedup_pagination_and_agent_sync() {
     assert_eq!(patched["goal_id"], gid);
 
     // Agent later pushes a new timeline update without knowing `goal_id`: `goal_id` is preserved and update merges!
-    let future_ts = aumn_cal::db::now_ms() + 60_000;
+    let future_ts = calx::db::now_ms() + 60_000;
     let synced2 = json_at(
         &app,
         "POST",
@@ -936,7 +936,7 @@ async fn mcp_cli_web_bundle_and_v3_migration_end_to_end() {
         ),
     )
     .unwrap();
-    let bin = env!("CARGO_BIN_EXE_aumn-cal");
+    let bin = env!("CARGO_BIN_EXE_calx");
     let make_cmd = || {
         let mut cmd = Command::new(bin);
         cmd.arg("--config")

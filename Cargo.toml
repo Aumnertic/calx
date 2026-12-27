@@ -1,5 +1,6 @@
 [package]
-name = "aumn-cal"
+name = "calx"
+repository = "https://github.com/Aumnertic/calx"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"

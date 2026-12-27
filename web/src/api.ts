@@ -24,7 +24,7 @@ export async function api<T>(path: string, { method = "GET", body, key, signal }
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new ApiError(response.status, data?.error?.message ?? "Cal 暂时无法完成请求。");
+  if (!response.ok || !data) throw new ApiError(response.status, data?.error?.message ?? "calx 暂时无法完成请求。");
   return data as T;
 }
 

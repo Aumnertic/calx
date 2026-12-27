@@ -31,7 +31,7 @@ cd "$root"
 test -z "$(git status --porcelain -- src web/src Cargo.toml Cargo.lock)" || { echo "Commit src/web changes first" >&2; exit 1; }
 revision=$(git rev-parse HEAD)
 stage=target/deploy-${revision:0:8}
-remote=aumn-cal-deploy-${revision:0:8}
+remote=calx-deploy-${revision:0:8}
 
 (cd web && npx vite build)
 
@@ -49,14 +49,14 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 
 rm -rf "$stage"
 mkdir -p "$stage/release/config" "$stage/release/deploy"
-cp target/x86_64-unknown-linux-musl/release/aumn-cal "$stage/release/"
+cp target/x86_64-unknown-linux-musl/release/calx "$stage/release/"
 echo "$revision" > "$stage/release/REVISION"
-(cd "$stage/release" && shasum -a 256 aumn-cal > SHA256SUMS)
+(cd "$stage/release" && shasum -a 256 calx > SHA256SUMS)
 cp config/cal.example.toml "$stage/release/config/"
 cp deploy/* "$stage/release/deploy/"
-(cd "$stage/release" && COPYFILE_DISABLE=1 tar --no-xattrs -czf ../aumn-cal-release.tar.gz REVISION SHA256SUMS aumn-cal config deploy)
-(cd "$stage" && shasum -a 256 aumn-cal-release.tar.gz > transfer.sha256)
+(cd "$stage/release" && COPYFILE_DISABLE=1 tar --no-xattrs -czf ../calx-release.tar.gz REVISION SHA256SUMS calx config deploy)
+(cd "$stage" && shasum -a 256 calx-release.tar.gz > transfer.sha256)
 
 ssh "$host" "rm -rf ~/$remote && mkdir -m 700 ~/$remote"
-scp -q "$stage/aumn-cal-release.tar.gz" "$stage/transfer.sha256" deploy/install-tokyo.sh "$host:$remote/"
+scp -q "$stage/calx-release.tar.gz" "$stage/transfer.sha256" deploy/install-tokyo.sh "$host:$remote/"
 ssh "$host" "sudo bash ~/$remote/install-tokyo.sh \$HOME/$remote $revision ${profiles[*]}"
