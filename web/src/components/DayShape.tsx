@@ -7,7 +7,6 @@ import "../dayshape.css";
 
 const HOUR = 3_600_000;
 const MIN = 60_000;
-const MIN_SPINE_REST = 15 * MIN;
 const MIN_HOUR_PX = 52;
 const TICK_COLLISION_PX = 13;
 
@@ -17,7 +16,7 @@ export interface DayShapeProps {
 
 interface ActualBlock {
   id: string;
-  kind: "working" | "resting";
+  kind: "working" | "resting" | "free";
   start: number;
   end: number;
   label: string;
@@ -187,32 +186,64 @@ function shape(flow: FlowSnapshot, rawNow: number) {
   let rest = 0;
   const actuals: ActualBlock[] = [];
   for (const s of sessions) {
-    if (s.kind === "free") continue;
-    const kind = s.kind as ActualBlock["kind"];
+    const kind: ActualBlock["kind"] =
+      s.kind === "working" || s.kind === "resting" ? s.kind : "free";
     const dur = Math.max(0, s.end - s.start);
     if (kind === "working") focus += dur;
-    else rest += dur;
+    else if (kind === "resting") rest += dur;
 
     const cleanLabel = s.resolvedLabel.trim();
-    const mergeKey = s.event_id
-      ? `ev:${s.event_id}`
-      : s.todo_id
-        ? `todo:${s.todo_id}`
-        : `lbl:${cleanLabel}`;
+    const mergeKey =
+      kind === "free"
+        ? `free:${cleanLabel || "自由时间"}`
+        : s.event_id
+          ? `ev:${s.event_id}`
+          : s.todo_id
+            ? `todo:${s.todo_id}`
+            : `lbl:${cleanLabel}`;
 
     const prev = actuals[actuals.length - 1];
-    if (prev && prev.kind === kind && prev.mergeKey === mergeKey && s.start - prev.end < 3 * MIN) {
-      prev.end = Math.max(prev.end, s.end);
-      prev.current = prev.current || s.current;
-      if (!prev.label && cleanLabel) prev.label = s.resolvedLabel;
+    // Bridge any residual gap between consecutive sessions with quiet `free` time
+    // so the Reality stream never displays white holes even on legacy databases.
+    if (prev && s.start > prev.end + 1_000) {
+      if (prev.kind === "free") {
+        prev.end = s.start;
+      } else {
+        actuals.push({
+          id: `gap-${prev.end}-${s.start}`,
+          kind: "free",
+          start: prev.end,
+          end: s.start,
+          label: "自由时间",
+          mergeKey: "free:自由时间",
+          eventId: null,
+          todoId: null,
+          current: false,
+        });
+      }
+    }
+
+    const tail = actuals[actuals.length - 1];
+    if (
+      tail &&
+      tail.kind === kind &&
+      tail.mergeKey === mergeKey &&
+      s.start - tail.end <= 1_000
+    ) {
+      tail.end = Math.max(tail.end, s.end);
+      tail.current = tail.current || s.current;
+      if (!tail.label && cleanLabel) tail.label = s.resolvedLabel;
       continue;
     }
+
+    // Snap sub-second boundary drift so stacked segments meet cleanly with zero micro-gap.
+    const start = tail && s.start > tail.end && s.start - tail.end <= 1_000 ? tail.end : s.start;
 
     actuals.push({
       id: s.id,
       kind,
-      start: s.start,
-      end: s.end,
+      start,
+      end: Math.max(start, s.end),
       label: s.resolvedLabel,
       mergeKey,
       eventId: s.event_id ?? null,
@@ -221,10 +252,28 @@ function shape(flow: FlowSnapshot, rawNow: number) {
     });
   }
 
-  // Reality visibility: ALWAYS show live current sessions (including < 15m active rests).
-  const visibleActuals = actuals.filter(
-    (b) => b.current || (b.kind === "working" ? b.end - b.start >= MIN : b.end - b.start >= MIN_SPINE_REST),
-  );
+  // If historical sessions exist for today without an open tail row, bridge to `now` as `free`.
+  const lastActual = actuals[actuals.length - 1];
+  if (lastActual && !lastActual.current && lastActual.end < now - 1_000) {
+    if (lastActual.kind === "free") {
+      lastActual.end = now;
+    } else {
+      actuals.push({
+        id: `tail-free-${lastActual.end}`,
+        kind: "free",
+        start: lastActual.end,
+        end: now,
+        label: "自由时间",
+        mergeKey: "free:自由时间",
+        eventId: null,
+        todoId: null,
+        current: false,
+      });
+    }
+  }
+
+  // Render ALL three states continuously (zero dropped short rests, zero invisible `free` holes).
+  const visibleActuals = actuals;
 
   // Plan walls: strictly confirmed non-all-day span events (matching backend src/flow.rs).
   const rawWalls: CalEvent[] = flow.today_events.filter(
@@ -312,7 +361,7 @@ const pct = (v: number, from: number, to: number) => `${clampRatio(v, from, to) 
 const hourTickText = (t: number, dayEnd: number) => (t >= dayEnd ? "24:00" : hhmm(t));
 
 const blockDisplayName = (b: ActualBlock) =>
-  b.label.trim() || (b.kind === "resting" ? "休息" : "专注");
+  b.label.trim() || (b.kind === "resting" ? "休息" : b.kind === "free" ? "自由时间" : "专注");
 
 const blockTitle = (b: ActualBlock) => {
   const name = blockDisplayName(b);
@@ -444,6 +493,25 @@ export function DayShape({ flow }: DayShapeProps) {
   const nowRatio = clampRatio(d.now, d.from, d.to);
   const nowPctStr = `${nowRatio * 100}%`;
 
+  // Precompute visible clamped segments & contiguous seam flags so Desktop spine and Mobile ribbon
+  // render ONE unified continuous column with crisp 1px interior seams and zero holes.
+  const clippedActuals = d.actuals
+    .map((b) => {
+      const visStart = Math.max(b.start, d.from);
+      const visEnd = Math.min(b.end, d.to);
+      return { b, visStart, visEnd };
+    })
+    .filter(({ b, visStart, visEnd }) => visEnd > visStart || b.current);
+
+  const renderedActuals = clippedActuals.map((item, idx) => {
+    const prev = clippedActuals[idx - 1];
+    const next = clippedActuals[idx + 1];
+    const joinedTop = prev != null && Math.abs(item.visStart - prev.visEnd) <= 2_000;
+    const joinedBottom = next != null && Math.abs(next.visStart - item.visEnd) <= 2_000;
+    const sameKindTop = joinedTop && prev != null && prev.b.kind === item.b.kind;
+    return { ...item, joinedTop, joinedBottom, sameKindTop };
+  });
+
   const spineStyle = {
     "--ds-hours": totalHours,
     "--ds-min-hour-px": `${MIN_HOUR_PX}px`,
@@ -462,6 +530,7 @@ export function DayShape({ flow }: DayShapeProps) {
           {hasWalls && <span className="ds-lane-title">实际</span>}
           <span className="ds-legend-item" data-kind="working"><i />专注</span>
           <span className="ds-legend-item" data-kind="resting"><i />休息</span>
+          <span className="ds-legend-item" data-kind="free"><i />自由</span>
         </div>
         {hasWalls && (
           <div className="ds-legend-lane ds-legend-lane--plan">
@@ -482,27 +551,36 @@ export function DayShape({ flow }: DayShapeProps) {
         </div>
 
         <div className="ribbon" role="img" aria-label={`今天的时间分布：${summary}`}>
-          {/* Top track: Reality (Focus & Rest) */}
+          {/* Top track: Reality (Continuous 24/7 stream: Focus, Rest & Free) */}
           <div className="rb-row" data-lane="actual">
             {hasWalls && <span className="rb-lane-lbl" aria-hidden="true">实际</span>}
             <div className="rb-track">
               <span className="ribbon-past" style={{ width: nowPctStr }} />
-              {d.actuals.map((b) => {
-                const visStart = Math.max(b.start, d.from);
-                const visEnd = Math.min(b.end, d.to);
-                if (visEnd <= visStart && !b.current) return null;
-                const widthPct = ((Math.max(visEnd, visStart) - visStart) / span) * 100;
+              {renderedActuals.map(({ b, visStart, visEnd, joinedTop, joinedBottom, sameKindTop }) => {
+                const startPct = clampRatio(visStart, d.from, d.to) * 100;
+                const endPct = clampRatio(visEnd, d.from, d.to) * 100;
+                const widthPct = Math.max(0, endPct - startPct);
+                const rbStyle: CSSProperties =
+                  b.current && widthPct < 0.8
+                    ? {
+                        left: `max(0%, calc(${endPct}% - 4.25px))`,
+                        width: "3.5px",
+                      }
+                    : {
+                        left: `${startPct}%`,
+                        width: `${widthPct}%`,
+                      };
                 return (
                   <span
                     key={b.id}
                     className="rb"
                     data-kind={b.kind}
                     data-current={b.current || undefined}
+                    data-edge-top={!joinedTop || undefined}
+                    data-edge-bottom={!joinedBottom || undefined}
+                    data-same-kind-top={(sameKindTop && widthPct >= 1.3) || undefined}
                     title={blockTitle(b)}
-                    style={{
-                      left: pct(visStart, d.from, d.to),
-                      width: `max(${b.current ? 4 : 2}px, ${widthPct}%)`,
-                    }}
+                    style={rbStyle}
                   />
                 );
               })}
@@ -617,14 +695,11 @@ export function DayShape({ flow }: DayShapeProps) {
             <div className="sp-now-plan-track" style={{ top: nowPctStr }} aria-hidden="true" />
           )}
 
-          {/* Layer 2: Reality blocks (Left 56% lane, or 100% in solo mode) */}
-          {d.actuals.map((b) => {
-            const visStart = Math.max(b.start, d.from);
-            const visEnd = Math.min(b.end, d.to);
-            if (visEnd <= visStart && !b.current) return null;
+          {/* Layer 2: Continuous Reality column (Left 56% lane, or 100% in solo mode) */}
+          {renderedActuals.map(({ b, visStart, visEnd, joinedTop, joinedBottom }) => {
             const visSpan = Math.max(0, visEnd - visStart);
             const rawH = visSpan * pxPerMs;
-            const boxH = Math.max(0, rawH - (b.current ? 1 : 2));
+            const boxH = Math.max(0, rawH - (joinedTop ? 1 : 0));
             const heightPct = (visSpan / span) * 100;
             const topPct = clampRatio(visStart, d.from, d.to) * 100;
             const endPct = clampRatio(visEnd, d.from, d.to) * 100;
@@ -633,33 +708,38 @@ export function DayShape({ flow }: DayShapeProps) {
             const size =
               boxH >= 38 ? "tall" : boxH >= 20 ? "normal" : boxH >= 15 ? "compact" : "micro";
 
-            const showLabel = size !== "micro" && !isLiveCallout;
-            const showTime = size === "tall";
+            const showLabel =
+              !isLiveCallout &&
+              (b.kind === "free"
+                ? b.current
+                  ? boxH >= 17
+                  : boxH >= 24
+                : size !== "micro");
+            const showTime = showLabel && (b.kind === "free" ? boxH >= 42 : size === "tall");
             const displayLabel = blockDisplayName(b);
 
             const posStyle: CSSProperties =
-              b.current && rawH < 6
+              b.current && spinePx > 0 && rawH < 5
                 ? {
-                    top: `calc(${endPct}% - 4px)`,
-                    height: "4px",
+                    top: `calc(${endPct}% - 5px)`,
+                    height: "5px",
                   }
-                : b.current
-                  ? {
-                      top: `calc(${topPct}% + 1px)`,
-                      height: `max(4px, calc(${heightPct}% - 1px))`,
-                    }
-                  : {
-                      top: `calc(${topPct}% + 1px)`,
-                      height: `max(3px, calc(${heightPct}% - 2px))`,
-                    };
+                : {
+                    top: `${topPct}%`,
+                    height: `max(2px, ${heightPct}%)`,
+                  };
 
             return (
               <div
                 key={b.id}
                 className="sp-blk"
                 data-kind={b.kind}
-                data-size={isLiveCallout ? "micro" : size}
+                data-size={isLiveCallout || !showLabel ? "micro" : size}
+                data-multiline={showTime || undefined}
                 data-current={b.current || undefined}
+                data-edge-top={!joinedTop || undefined}
+                data-edge-bottom={!joinedBottom || undefined}
+                data-joined-top={joinedTop || undefined}
                 title={blockTitle(b)}
                 style={posStyle}
               >

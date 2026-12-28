@@ -39,8 +39,8 @@
 
   /* Rest — Dark Mode: Warm Amber / Sand */
   --ds-rest-hue: #dfa455;
-  --ds-rest-bg: color-mix(in srgb, var(--ds-rest-hue) 17%, var(--page));
-  --ds-rest-bg-hover: color-mix(in srgb, var(--ds-rest-hue) 23%, var(--page));
+  --ds-rest-bg: color-mix(in srgb, var(--ds-rest-hue) 19%, var(--page));
+  --ds-rest-bg-hover: color-mix(in srgb, var(--ds-rest-hue) 25%, var(--page));
   --ds-rest-border: color-mix(in srgb, var(--ds-rest-hue) 36%, var(--edge));
   --ds-rest-rail: #dda04e;
   --ds-rest-ink: #f1dec2;
@@ -53,6 +53,22 @@
   --ds-rest-cur-dot: #f5c680;
   --ds-rest-cur-dot-halo: color-mix(in srgb, #f5c680 32%, transparent);
   --ds-rest-cur-ink: #fdf3e4;
+
+  /* Free time — Dark Mode: Quiet Paper-Stone neutral (continuous without competing) */
+  --ds-free-bg: var(--inset);
+  --ds-free-bg-hover: var(--hover);
+  --ds-free-border: color-mix(in srgb, var(--border) 68%, transparent);
+  --ds-free-rail: color-mix(in srgb, var(--dim) 64%, var(--edge));
+  --ds-free-ink: var(--muted);
+  --ds-free-meta: var(--dim);
+
+  --ds-free-cur-bg: color-mix(in srgb, var(--hover) 72%, var(--border));
+  --ds-free-cur-bg-hover: color-mix(in srgb, var(--hover) 56%, var(--border));
+  --ds-free-cur-border: color-mix(in srgb, var(--muted) 56%, var(--edge));
+  --ds-free-cur-rail: var(--muted);
+  --ds-free-cur-dot: var(--body);
+  --ds-free-cur-dot-halo: color-mix(in srgb, var(--muted) 28%, transparent);
+  --ds-free-cur-ink: var(--ink);
 
   /* Fixed events (walls) — Dark Mode: Slate Indigo / Violet-Blue (never green-washed) */
   --ds-wall-hue: #868be2;
@@ -87,6 +103,8 @@
   --ds-rb-work-cur: #72d6ad;
   --ds-rb-rest: #d89b4a;
   --ds-rb-rest-cur: #f0bc72;
+  --ds-rb-free: color-mix(in srgb, var(--dim) 46%, var(--inset));
+  --ds-rb-free-cur: color-mix(in srgb, var(--muted) 72%, var(--inset));
 
   /* Upcoming open gap */
   --ds-gap-bg: color-mix(in srgb, var(--page) 56%, transparent);
@@ -135,8 +153,8 @@
 
   /* Rest — Light Mode: Warm Amber / Sand */
   --ds-rest-hue: #cf8224;
-  --ds-rest-bg: color-mix(in srgb, #d4892a 17%, #fdfaf3);
-  --ds-rest-bg-hover: color-mix(in srgb, #d4892a 23%, #fdfaf3);
+  --ds-rest-bg: color-mix(in srgb, #d4892a 18%, #fdfaf3);
+  --ds-rest-bg-hover: color-mix(in srgb, #d4892a 24%, #fdfaf3);
   --ds-rest-border: color-mix(in srgb, #c47a24 38%, var(--edge));
   --ds-rest-rail: #c47922;
   --ds-rest-ink: #5a3710;
@@ -149,6 +167,22 @@
   --ds-rest-cur-dot: #b56a14;
   --ds-rest-cur-dot-halo: color-mix(in srgb, #b56a14 26%, transparent);
   --ds-rest-cur-ink: #472909;
+
+  /* Free time — Light Mode: Quiet Paper-Stone neutral (continuous without competing) */
+  --ds-free-bg: var(--inset);
+  --ds-free-bg-hover: var(--hover);
+  --ds-free-border: color-mix(in srgb, var(--border) 78%, transparent);
+  --ds-free-rail: color-mix(in srgb, var(--dim) 46%, var(--border));
+  --ds-free-ink: var(--muted);
+  --ds-free-meta: color-mix(in srgb, var(--dim) 86%, transparent);
+
+  --ds-free-cur-bg: color-mix(in srgb, var(--hover) 82%, var(--border));
+  --ds-free-cur-bg-hover: color-mix(in srgb, var(--hover) 66%, var(--border));
+  --ds-free-cur-border: color-mix(in srgb, var(--muted) 52%, var(--border));
+  --ds-free-cur-rail: var(--muted);
+  --ds-free-cur-dot: var(--body);
+  --ds-free-cur-dot-halo: color-mix(in srgb, var(--muted) 22%, transparent);
+  --ds-free-cur-ink: var(--ink);
 
   /* Fixed events (walls) — Light Mode: Crisp Slate Indigo / Violet-Blue (never green-washed) */
   --ds-wall-hue: #5056b8;
@@ -183,6 +217,8 @@
   --ds-rb-work-cur: #1c7855;
   --ds-rb-rest: #cf842b;
   --ds-rb-rest-cur: #b56a14;
+  --ds-rb-free: color-mix(in srgb, var(--border) 78%, var(--inset));
+  --ds-rb-free-cur: color-mix(in srgb, var(--muted) 56%, var(--inset));
 
   /* Upcoming open gap */
   --ds-gap-bg: color-mix(in srgb, var(--page) 68%, transparent);
@@ -224,6 +260,8 @@
 
 .day.day-timeline .ds-lane-title {
   display: none;
+  flex: none;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.03em;
@@ -253,6 +291,10 @@
 
 .day.day-timeline .ds-legend-item[data-kind="resting"] i {
   background: var(--ds-rest-rail);
+}
+
+.day.day-timeline .ds-legend-item[data-kind="free"] i {
+  background: var(--ds-free-rail);
 }
 
 /* ── Mobile Dual-Track Horizontal Ribbon (< 960px) ──────── */
@@ -344,9 +386,25 @@
   position: absolute;
   top: 4px;
   bottom: 4px;
-  border-radius: 3px;
+  border-radius: 0;
+  z-index: 2;
+  min-width: 1.5px;
   background: var(--ds-rb-work);
   opacity: 1;
+}
+
+.day.day-timeline .rb[data-edge-top] {
+  border-top-left-radius: 3px;
+  border-bottom-left-radius: 3px;
+}
+
+.day.day-timeline .rb[data-edge-bottom] {
+  border-top-right-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+.day.day-timeline .rb[data-same-kind-top] {
+  box-shadow: inset 1px 0 0 var(--page);
 }
 
 .day.day-timeline[data-layout="solo"] .rb {
@@ -354,27 +412,29 @@
   bottom: 6px;
 }
 
-.day.day-timeline .rb[data-current] {
-  top: 3px;
-  bottom: 3px;
-  background: var(--ds-rb-work-cur);
-  box-shadow: 0 0 0 1px var(--paper);
-  z-index: 2;
-}
-
-.day.day-timeline[data-layout="solo"] .rb[data-current] {
-  top: 4px;
-  bottom: 4px;
+.day.day-timeline .rb[data-kind="free"] {
+  z-index: 1;
+  min-width: 0;
+  background: var(--ds-rb-free);
 }
 
 .day.day-timeline .rb[data-kind="resting"] {
   background: var(--ds-rb-rest);
 }
 
+.day.day-timeline .rb[data-current] {
+  z-index: 3;
+  background: var(--ds-rb-work-cur);
+}
+
 .day.day-timeline .rb[data-kind="resting"][data-current] {
+  z-index: 3;
   background: var(--ds-rb-rest-cur);
-  box-shadow: 0 0 0 1px var(--paper);
-  z-index: 2;
+}
+
+.day.day-timeline .rb[data-kind="free"][data-current] {
+  z-index: 3;
+  background: var(--ds-rb-free-cur);
 }
 
 .day.day-timeline .rb-wall {
@@ -576,22 +636,52 @@
   pointer-events: none;
 }
 
-/* Layer 2: Reality blocks (`实际` lane: 56% width in dual mode, 100% in solo mode) */
+/* Layer 2: Unified continuous Reality column (`实际` lane: 56% width in dual mode, 100% in solo mode)
+ * Every segment (`working`, `resting`, `free`) shares the EXACT same full lane width and flush left rail,
+ * separated only by razor-crisp 1px paper seams with subtle corner rounding only at outer column ends. */
 .day.day-timeline .sp-blk {
+  --ds-seg-border: var(--ds-work-border);
   position: absolute;
   left: 6px;
   right: auto;
   width: calc((100% - 14px) * 0.56);
   z-index: 2;
   padding: 0 7px 0 9px;
-  border-radius: 2px 6px 6px 2px;
+  border-radius: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: center;
   background: var(--ds-work-bg);
-  box-shadow: inset 0 0 0 1px var(--ds-work-border);
+  box-shadow: inset -1px 0 0 var(--ds-seg-border);
   transition: background-color .15s ease, box-shadow .15s ease;
+}
+
+.day.day-timeline .sp-blk[data-edge-top] {
+  border-top-left-radius: 2px;
+  border-top-right-radius: 5px;
+  box-shadow:
+    inset -1px 0 0 var(--ds-seg-border),
+    inset 0 1px 0 var(--ds-seg-border);
+}
+
+.day.day-timeline .sp-blk[data-edge-bottom] {
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 5px;
+  box-shadow:
+    inset -1px 0 0 var(--ds-seg-border),
+    inset 0 -1px 0 var(--ds-seg-border);
+}
+
+.day.day-timeline .sp-blk[data-edge-top][data-edge-bottom] {
+  box-shadow:
+    inset -1px 0 0 var(--ds-seg-border),
+    inset 0 1px 0 var(--ds-seg-border),
+    inset 0 -1px 0 var(--ds-seg-border);
+}
+
+.day.day-timeline .sp-blk[data-joined-top] {
+  border-top: 1px solid var(--paper);
 }
 
 .day.day-timeline[data-layout="solo"] .sp-blk {
@@ -615,12 +705,12 @@
   background: var(--ds-work-bg-hover);
 }
 
-.day.day-timeline .sp-blk[data-size="tall"] {
+.day.day-timeline .sp-blk[data-multiline] {
   justify-content: flex-start;
   padding: 4px 7px 3px 9px;
 }
 
-.day.day-timeline[data-layout="solo"] .sp-blk[data-size="tall"] {
+.day.day-timeline[data-layout="solo"] .sp-blk[data-multiline] {
   padding: 4px 9px 3px 11px;
 }
 
@@ -630,7 +720,6 @@
 
 .day.day-timeline .sp-blk[data-size="micro"] {
   padding: 0;
-  border-radius: 2px 4px 4px 2px;
 }
 
 .day.day-timeline .sp-blk-body {
@@ -686,12 +775,23 @@
   text-overflow: ellipsis;
 }
 
-/* Current live active focus block — richer fill + crisp accent border + live dot */
+/* Current live active focus segment — richer fill + crisp accent edge & live dot, flush against `now` */
 .day.day-timeline .sp-blk[data-current] {
+  --ds-seg-border: var(--ds-work-cur-border);
   z-index: 3;
-  border-radius: 2px 6px 2px 2px;
   background: var(--ds-work-cur-bg);
-  box-shadow: inset 0 0 0 1.5px var(--ds-work-cur-border);
+  box-shadow: inset -1.5px 0 0 var(--ds-seg-border);
+}
+
+.day.day-timeline .sp-blk[data-current][data-edge-top] {
+  box-shadow:
+    inset -1.5px 0 0 var(--ds-seg-border),
+    inset 0 1px 0 var(--ds-seg-border);
+}
+
+.day.day-timeline .sp-blk[data-current][data-edge-bottom] {
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 2px;
 }
 
 .day.day-timeline .sp-blk[data-current]:hover {
@@ -708,10 +808,10 @@
   font-weight: 600;
 }
 
-/* Rest blocks — Warm Amber / Sand (active short rests always shown too) */
+/* Rest segments — Full-width Warm Amber beats inside the continuous column */
 .day.day-timeline .sp-blk[data-kind="resting"] {
+  --ds-seg-border: var(--ds-rest-border);
   background: var(--ds-rest-bg);
-  box-shadow: inset 0 0 0 1px var(--ds-rest-border);
 }
 
 .day.day-timeline .sp-blk[data-kind="resting"]:hover {
@@ -731,10 +831,9 @@
 }
 
 .day.day-timeline .sp-blk[data-kind="resting"][data-current] {
+  --ds-seg-border: var(--ds-rest-cur-border);
   z-index: 3;
   background: var(--ds-rest-cur-bg);
-  box-shadow: inset 0 0 0 1.5px var(--ds-rest-cur-border);
-  border-radius: 2px 6px 2px 2px;
 }
 
 .day.day-timeline .sp-blk[data-kind="resting"][data-current]:hover {
@@ -754,6 +853,55 @@
 .day.day-timeline .sp-blk[data-kind="resting"][data-current] .sp-live-dot {
   background: var(--ds-rest-cur-dot);
   box-shadow: 0 0 0 2.5px var(--ds-rest-cur-dot-halo);
+}
+
+/* Free time segments — Quiet Paper-Stone neutral fill keeping the stream visibly unbroken */
+.day.day-timeline .sp-blk[data-kind="free"] {
+  --ds-seg-border: var(--ds-free-border);
+  background: var(--ds-free-bg);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"]:hover {
+  background: var(--ds-free-bg-hover);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"]::before {
+  background: var(--ds-free-rail);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"] .sp-lbl {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ds-free-ink);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"] .sp-tm {
+  color: var(--ds-free-meta);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"][data-current] {
+  --ds-seg-border: var(--ds-free-cur-border);
+  z-index: 3;
+  background: var(--ds-free-cur-bg);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"][data-current]:hover {
+  background: var(--ds-free-cur-bg-hover);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"][data-current]::before {
+  width: 3.5px;
+  background: var(--ds-free-cur-rail);
+}
+
+.day.day-timeline .sp-blk[data-kind="free"][data-current] .sp-lbl {
+  color: var(--ds-free-cur-ink);
+  font-weight: 500;
+}
+
+.day.day-timeline .sp-blk[data-kind="free"][data-current] .sp-live-dot {
+  background: var(--ds-free-cur-dot);
+  box-shadow: 0 0 0 2.5px var(--ds-free-cur-dot-halo);
 }
 
 /* Layer 2: Fixed calendar events (`日程` right 44% lane) */
@@ -1152,6 +1300,28 @@
   box-shadow: 0 0 0 2.5px var(--ds-rest-cur-dot-halo);
 }
 
+.day.day-timeline .sp-live-callout[data-kind="free"] {
+  border-color: var(--ds-free-cur-border);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="free"]::before {
+  background: var(--ds-free-cur-border);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="free"] .sp-lbl {
+  color: var(--ds-free-cur-ink);
+  font-weight: 500;
+}
+
+.day.day-timeline .sp-live-callout[data-kind="free"] .sp-tm {
+  color: var(--ds-free-meta);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="free"] .sp-live-dot {
+  background: var(--ds-free-cur-dot);
+  box-shadow: 0 0 0 2.5px var(--ds-free-cur-dot-halo);
+}
+
 /* Layer 6: Layered `now` frontier — inverted pill + clear gap + axis dot + Reality-only frontier */
 .day.day-timeline .sp-now {
   position: absolute;
@@ -1237,6 +1407,10 @@
   display: inline;
 }
 
+.app[data-readonly] .day.day-timeline .ds-legend-lane {
+  gap: 7px;
+}
+
 .app[data-readonly] .day.day-timeline .spine-scroll {
   display: block;
   height: max(420px, 62vh);
@@ -1287,7 +1461,7 @@
   }
 
   .day.day-timeline .ds-legend-lane {
-    gap: 8px;
+    gap: 7px;
   }
 
   .day.day-timeline .spine-scroll,

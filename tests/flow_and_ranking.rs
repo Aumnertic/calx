@@ -2385,3 +2385,66 @@ async fn switch_tx_monotonic_boundary_and_soft_nudge_distinct_gaps_and_over_24h(
     assert_eq!(next_day.soft_nudge.current_profile_name, "深度专注");
     assert!(next_day.soft_nudge.message.is_some());
 }
+
+#[tokio::test]
+async fn ensure_open_session_is_idempotent_and_preserves_continuity() {
+    let (db, _app) = server_with_share(None);
+
+    // 1. Fresh DB starts with 0 rows; ensure_open_session inserts an open `free` session.
+    let initial = flow::ensure_open_session(&db).unwrap();
+    assert_eq!(initial.kind, "free");
+    assert_eq!(initial.label, "自由时间");
+    assert_eq!(initial.ended_at_ms, None);
+
+    let cursor_after_first = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+
+    // 2. Calling again is a strict no-op: returns same session and does not advance change_clock.
+    let second = flow::ensure_open_session(&db).unwrap();
+    assert_eq!(second.id, initial.id);
+    assert_eq!(
+        db.read(|c| Ok(db::cursor(c)?)).unwrap(),
+        cursor_after_first
+    );
+
+    // 3. When an open `working` session is active, ensure_open_session leaves it untouched.
+    let started = flow::start(
+        &db,
+        flow::StartFlowRequest {
+            label: Some("Deep work".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let kept = flow::ensure_open_session(&db).unwrap();
+    assert_eq!(kept.id, started.session.id);
+    assert_eq!(kept.kind, "working");
+
+    // 4. If historical closed rows exist with no open row, ensure_open_session bridges contiguously.
+    let closed_end = ts_shanghai("2026-12-28T09:30:00");
+    db.write(|tx| {
+        tx.execute("DELETE FROM focus_sessions", [])?;
+        tx.execute(
+            "INSERT INTO focus_sessions(id,kind,label,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES ('hist-1','working','Morning sprint',?1,?2,?1,?2)",
+            rusqlite::params![closed_end - 1_800_000, closed_end],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let bridged = flow::ensure_open_session(&db).unwrap();
+    assert_eq!(bridged.kind, "free");
+    assert_eq!(bridged.started_at_ms, closed_end);
+    assert_eq!(bridged.ended_at_ms, None);
+
+    let open_count: i64 = db
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM focus_sessions WHERE ended_at_ms IS NULL",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(open_count, 1);
+}

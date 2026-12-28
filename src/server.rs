@@ -991,6 +991,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o660))?;
 
     let db = Db::open(&config.database)?;
+    flow::ensure_open_session(&db).context("ensure open focus session on startup")?;
     let (app, worker) = App::new(db, config)?;
     let (app_db, app_config) = (app.db.clone(), app.config.clone());
     let stop = app.stopping.clone();

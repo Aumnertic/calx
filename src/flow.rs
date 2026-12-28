@@ -665,6 +665,38 @@ pub fn free(db: &Db, request: FreeFlowRequest) -> Result<FlowSwitchResponse> {
     db.write(|tx| switch_tx(tx, "free", None, None, label, None))
 }
 
+/// Idempotently ensure the 24/7 FocusSession stream has an open session.
+/// If no open row (`ended_at_ms IS NULL`) exists, inserts an open `free` session
+/// starting contiguously from the latest closed session's `ended_at_ms` (or `now` if empty).
+pub fn ensure_open_session(db: &Db) -> Result<FocusSession> {
+    db.write(|tx| {
+        if let Some(open) = load_open_session(tx)? {
+            return Ok(open);
+        }
+        let now = db::change_time(tx)?;
+        let last_end: Option<i64> = tx.query_row(
+            "SELECT MAX(ended_at_ms) FROM focus_sessions WHERE ended_at_ms IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        let started_at_ms = last_end.unwrap_or(now);
+        let session = FocusSession {
+            id: db::new_id(),
+            kind: "free".into(),
+            todo_id: None,
+            event_id: None,
+            label: "自由时间".into(),
+            rest_target_secs: None,
+            started_at_ms,
+            ended_at_ms: None,
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        insert_session_tx(tx, &session)?;
+        Ok(session)
+    })
+}
+
 fn load_profiles_by_day_type(conn: &Connection, day_type: &str) -> Result<Vec<TimeProfile>> {
     Ok(conn
         .prepare_cached(
