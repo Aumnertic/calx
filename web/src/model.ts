@@ -36,7 +36,9 @@ export function buildModel(flow: FlowSnapshot, hidden: string[]): ViewModel {
   if (session?.kind === "resting") {
     const before = [...flow.today_sessions]
       .filter((s) => s.kind === "working" && s.id !== session.id && s.started_at_ms < session.started_at_ms)
-      .sort((a, b) => b.started_at_ms - a.started_at_ms)[0];
+      .sort((a, b) => b.started_at_ms - a.started_at_ms)
+      // only the task we just stepped away from, not something from hours ago
+      .filter((s) => s.ended_at_ms != null && session.started_at_ms - s.ended_at_ms <= 120_000)[0];
     if (before?.todo_id && byId.has(before.todo_id)) {
       const todo = byId.get(before.todo_id)!;
       resume = { todo, label: todo.title };
@@ -45,7 +47,8 @@ export function buildModel(flow: FlowSnapshot, hidden: string[]): ViewModel {
     }
   }
 
-  return { mode, session, currentTodo, queue, resume, allTodos };
+  const queueFinal = resume?.todo ? queue.filter((r) => r.todo.id !== resume!.todo!.id) : queue;
+  return { mode, session, currentTodo, queue: queueFinal, resume, allTodos };
 }
 
 /** Rest countdown/overtime from a local clock (server values only seed it). */

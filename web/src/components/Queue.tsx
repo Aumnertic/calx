@@ -6,7 +6,7 @@ import {
 import { buildModel } from "../model";
 import { taskMeta } from "../copy";
 import type { ActiveTimeProfile, FlowSnapshot, RankedTodo, Todo } from "../types";
-import { Check, Chevron, Pencil, Play, Reopen, Skip, Trash } from "./Icons";
+import { Check, Chevron, Pencil, Reopen, Skip, Trash } from "./Icons";
 import { MenuButton, useServerNow, type MenuItem } from "./Menu";
 
 /** Why the order looks the way it does, in one phrase. */
@@ -30,7 +30,7 @@ function rowMenu(todo: Todo, date: string): MenuItem[] {
   return items;
 }
 
-function Row({ todo, ranked, flow, now, quiet, action }: {
+function Row({ todo, ranked, flow, now, quiet, action = "开始" }: {
   todo: Todo; ranked: RankedTodo | null; flow: FlowSnapshot; now: number; quiet?: boolean; action?: string;
 }) {
   const busy = useCal((s) => s.flowBusy);
@@ -40,15 +40,14 @@ function Row({ todo, ranked, flow, now, quiet, action }: {
   return (
     <li className="row" data-quiet={quiet || undefined} data-starting={starting || undefined}>
       <button type="button" className="row-main" disabled={busy} onClick={() => void startFocus({ todo_id: todo.id })}
-        aria-label={`开始：${todo.title}`}>
-        <span className="row-go" aria-hidden="true"><Play /></span>
+        aria-label={`${action}：${todo.title}`}>
         <span className="row-text">
           <span className="row-title">{todo.title}</span>
           {meta.length > 0 && (
             <span className="row-meta">{meta.map((p, i) => <span key={i} data-tone={p.tone}>{p.text}</span>)}</span>
           )}
         </span>
-        {action && <span className="row-action">{action}</span>}
+        <span className="row-action" aria-hidden="true">{action}</span>
       </button>
       <MenuButton label={`「${todo.title}」的更多操作`} items={rowMenu(todo, flow.date)} className="row-more" />
     </li>

@@ -28,6 +28,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
   let meta: ReactNode = null;
   let note: string | null = null;
   let progress: number | null = null;
+  let titleAction: (() => void) | null = null;
   let over = false;
   const actions: Action[] = [];
   const menu: MenuItem[] = [];
@@ -60,7 +61,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
     progress = Math.min(1, rc.elapsed / rc.target);
     meta = over ? "没关系，准备好了再回来" : `休息 ${fmtSpan(rc.target / 60)}`;
     note = wall;
-    actions.push({ label: "空闲", icon: <Pause />, onClick: () => void switchToFree() });
+    actions.push({ label: "结束休息", icon: <Pause />, onClick: () => void switchToFree() });
     const next = vm.queue[0]?.todo;
     if (vm.resume?.todo) {
       const todo = vm.resume.todo;
@@ -89,6 +90,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
     } else if (top) {
       kicker = "现在适合做";
       title = top.todo.title;
+      titleAction = () => void startFocus({ todo_id: top.todo.id });
       meta = taskMeta(top.todo, top, flow.date, now).map((p, i) => (
         <span key={i} data-tone={p.tone}>{p.text}</span>
       ));
@@ -111,7 +113,13 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
         {!readOnly && menu.length > 0 && <MenuButton label="更多操作" items={menu} className="now-more" />}
       </div>
       {kicker && <p className="now-kicker">{kicker}</p>}
-      {title && <h1 className="now-title">{title}</h1>}
+      {title && (
+        <h1 className="now-title">
+          {titleAction && !readOnly ? (
+            <button type="button" className="now-title-btn" disabled={busy} onClick={titleAction}>{title}</button>
+          ) : title}
+        </h1>
+      )}
       {clock && <div className="now-clock" role="timer">{clock}</div>}
       {progress !== null && (
         <div className="now-bar" aria-hidden="true"><span style={{ transform: `scaleX(${progress})` }} /></div>

@@ -16,8 +16,8 @@ export function ProposalPill() {
   return (
     <>
       {count > 0 && (
-        <button type="button" className="pill proposal-pill" onClick={() => setOpen(true)}>
-          <i aria-hidden="true" />{count} 条新提议
+        <button type="button" className="proposal-pill" onClick={() => setOpen(true)}>
+          <span className="pill"><i aria-hidden="true" />{count} 条新提议</span>
         </button>
       )}
       <Sheet open={open && count > 0} title="助手的提议" labelId="proposal-title" onClose={() => setOpen(false)} className="proposal-sheet">

@@ -38,7 +38,13 @@ export function MenuButton({ items, label, className = "" }: { items: MenuItem[]
         btn.current?.focus();
       }
     };
-    const onScroll = () => setOpen(false);
+    // Ignore the small scroll a tap can cause; close only on a deliberate scroll.
+    const openedAt = performance.now();
+    const startY = window.scrollY;
+    const onScroll = () => {
+      if (performance.now() - openedAt < 200 || Math.abs(window.scrollY - startY) < 48) return;
+      setOpen(false);
+    };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);

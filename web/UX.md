@@ -128,9 +128,17 @@ MOBILE 390                         DESKTOP ≥ 900
 | **多休息了** (overtime) | `+m:ss` in warm tone, bar full | gentle, no alarm | same as resting | same |
 | **日程中** (free during a fixed event) | Event title + "记为专注" | until event ends | 休息 · **记为专注** | as free |
 
-Rows are whole-row buttons (tap = start / switch). A trailing ⋯ (44 px) holds
-编辑 · 完成/今天做过了 · 今天跳过 · 删除. Habits done or skipped today collapse
+Rows are whole-row buttons (tap = start / switch) with one verb on the right
+(开始, or 切换 while something is running). No left ring — in Things/Reminders a
+ring means "complete", so it would invite the wrong tap. A trailing ⋯ (44 px)
+holds 编辑 · 完成/今天做过了 · 今天跳过 · 删除. The free-state hero title is also a
+start target (on phones it sits far from the dock). 回到 only offers the task you
+stepped away from (ended ≤ 2 min before the rest began), and that task is not
+repeated as "下一件". Habits done or skipped today collapse
 into one muted line at the end of the queue and stay startable.
+
+Each row's meta line carries **two facts at most**, one separator: *why now*
+(due → repeat → one plain reason) and *how big* (小事/中等/大块, or 费脑 when hard).
 
 Plain-language attribute mapping (only shown when it matters):
 size → 小事 / 中等 / 大块; hard → 费脑; due → 已过期 N 天 / 今天截止 / 今晚 23:00 截止 / 明天截止;

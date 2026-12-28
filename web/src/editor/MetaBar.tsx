@@ -22,7 +22,7 @@ const DIFFICULTY_OPTIONS: readonly { value: TaskDifficulty; label: string }[] = 
 ];
 
 const REPEAT_PRESETS: readonly { value: string | null; label: string }[] = [
-  { value: null, label: "一次性" },
+  { value: null, label: "不重复" },
   { value: "daily", label: "每天" },
   { value: "weekdays", label: "周一到周五" },
   { value: "weekends", label: "周末" },
@@ -59,7 +59,7 @@ function parseCustomWeekdays(rule: string | null): number[] | null {
 }
 
 export function formatRepeatRuleLabel(rule: string | null): string {
-  if (!rule) return "一次性";
+  if (!rule) return "不重复";
   const preset = REPEAT_PRESETS.find((p) => p.value === rule);
   if (preset) return preset.label;
   const days = parseCustomWeekdays(rule);
@@ -179,7 +179,7 @@ export function MetaBar({
         aria-pressed={draft.urgent}
         className={
           "calx-sheet__pill" +
-          (draft.urgent ? " calx-sheet__pill--warn" : "")
+          (draft.urgent ? " calx-sheet__pill--accent" : "")
         }
         onClick={() => onChange({ urgent: !draft.urgent })}
       >

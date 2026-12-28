@@ -445,7 +445,7 @@ function SettingsBody() {
                             className="btn ghost sm"
                             onClick={() => setExpandedKey(isExpanded ? null : row.key)}
                           >
-                            {isExpanded ? "收起" : "偏好"}
+                            {isExpanded ? "收起" : "排序偏好"}
                           </button>
                           <button
                             type="button"

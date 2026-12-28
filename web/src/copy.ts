@@ -18,7 +18,7 @@ export function fmtSpan(totalMins: number) {
   if (mins < 60) return `${mins} 分钟`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
+  return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
 }
 
 export const hhmm = (ms: number) => localParts(ms).time;
@@ -34,8 +34,8 @@ const REASON_WORD: Record<string, string | null> = {
   "高能窗口匹配": "正是精力好的时候",
   "轻快易起手": "容易上手",
   "今日习惯": null, // the repeat label already says it
-  "重要事项": "重要",
-  "紧急推进": "比较急",
+  "重要事项": null, // importance is expressed by the order itself
+  "紧急推进": null,
   "随时可开始": null,
 };
 
@@ -92,20 +92,24 @@ function dateWord(date: string, today: string) {
   return `${monthOf(date)} 月 ${dayOfMonth(date)} 日`;
 }
 
-/** One quiet line under a task title: at most three short phrases. */
+/** One quiet line under a task title: two facts at most — why now, and how big/hard. */
 export function taskMeta(todo: Todo, ranked: RankedTodo | null, today: string, nowMs: number) {
   const parts: { text: string; tone?: "warm" }[] = [];
   const due = dueInfo(todo, today, nowMs);
   if (due) parts.push({ text: due.text, tone: due.tone === "warm" ? "warm" : undefined });
-  const repeat = repeatWord(todo.repeat_rule);
-  if (repeat) parts.push({ text: repeat });
-  for (const reason of ranked?.reasons ?? []) {
-    const word = reason in REASON_WORD ? REASON_WORD[reason] : reason;
-    if (word && parts.length < 2 && !parts.some((p) => p.text === word)) parts.push({ text: word });
+  else {
+    const repeat = repeatWord(todo.repeat_rule);
+    if (repeat) parts.push({ text: repeat });
+    else {
+      for (const reason of ranked?.reasons ?? []) {
+        const word = reason in REASON_WORD ? REASON_WORD[reason] : reason;
+        if (word) { parts.push({ text: word }); break; }
+      }
+    }
   }
   const size = SIZE_WORD[(todo.size ?? "short") as keyof typeof SIZE_WORD];
-  parts.push({ text: todo.difficulty === "hard" ? `${size}，费脑` : size });
-  return parts.slice(0, 3);
+  parts.push({ text: todo.difficulty === "hard" ? "费脑" : size });
+  return parts.slice(0, 2);
 }
 
 /** "距「组会」还有 35 分钟" / "「组会」进行中，到 11:30" / null */

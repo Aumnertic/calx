@@ -231,12 +231,20 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   },
 ];
 
+/** Task-first ordering: the things you set on a task come before document headings. */
+const ORDER = ["todo", "important", "urgent", "short", "medium", "long", "easy", "hard", "daily", "weekdays", "weekends", "list", "ol", "quote", "h1", "h2", "h3", "code", "table", "hr"];
+const ORDERED: readonly SlashCommand[] = [...SLASH_COMMANDS].sort((a, b) => {
+  const ia = ORDER.indexOf(a.id);
+  const ib = ORDER.indexOf(b.id);
+  return (ia < 0 ? ORDER.length : ia) - (ib < 0 ? ORDER.length : ib);
+});
+
 export function filterSlashCommands(query: string): SlashCommand[] {
   const q = query.trim().toLowerCase();
   if (q === "") {
-    return [...SLASH_COMMANDS];
+    return [...ORDERED];
   }
-  return SLASH_COMMANDS.filter((cmd) => {
+  return ORDERED.filter((cmd) => {
     if (cmd.name.toLowerCase().includes(q)) return true;
     return cmd.aliases.some((alias) => alias.toLowerCase().includes(q));
   });

@@ -7,7 +7,7 @@ import { useServerNow } from "./Menu";
 const HOUR = 3_600_000;
 const MIN = 60_000;
 
-interface Block { kind: "working" | "resting"; start: number; end: number; label: string; linked: string | null }
+interface Block { kind: "working" | "resting"; start: number; end: number; label: string; linked: string | null; current: boolean }
 
 function shape(flow: FlowSnapshot, now: number) {
   let dayStart: number;
@@ -31,13 +31,15 @@ function shape(flow: FlowSnapshot, now: number) {
     const kind = s.kind as Block["kind"];
     if (kind === "working") focus += s.end - s.start;
     else rest += s.end - s.start;
-    const linked = s.todo_id ?? s.event_id ?? null;
+    const linked = s.event_id ? `ev:${s.event_id}` : s.todo_id ?? null;
+    const current = s.ended_at_ms == null;
     const prev = blocks[blocks.length - 1];
     if (prev && prev.kind === kind && prev.linked === linked && s.start - prev.end < 3 * MIN) {
       prev.end = Math.max(prev.end, s.end);
+      prev.current = prev.current || current;
       continue;
     }
-    blocks.push({ kind, start: s.start, end: s.end, label: s.label, linked: s.event_id ? `ev:${s.event_id}` : linked });
+    blocks.push({ kind, start: s.start, end: s.end, label: s.label, linked, current });
   }
 
   const walls: CalEvent[] = flow.today_events
@@ -97,7 +99,7 @@ export function DayShape({ flow }: { flow: FlowSnapshot }) {
       <div className="ribbon" role="img" aria-label={`今天的时间分布：${summary}`}>
         <span className="ribbon-past" style={{ width: pct(now, d.from, d.to) }} />
         {d.blocks.map((b, i) => (
-          <span key={i} className="rb" data-kind={b.kind} style={{ left: pct(b.start, d.from, d.to), width: `max(2px, ${((b.end - b.start) / span) * 100}%)` }} />
+          <span key={i} className="rb" data-kind={b.kind} data-current={b.current || undefined} style={{ left: pct(b.start, d.from, d.to), width: `max(2px, ${((b.end - b.start) / span) * 100}%)` }} />
         ))}
         {d.walls.map((w) => (
           <span key={w.occurrence_id ?? w.id} className="rb-wall" style={{ left: pct(w.start_at_ms, d.from, d.to), width: `${((Math.min(w.end_at_ms, d.to) - Math.max(w.start_at_ms, d.from)) / span) * 100}%` }} />
@@ -113,16 +115,19 @@ export function DayShape({ flow }: { flow: FlowSnapshot }) {
       {/* Desktop: vertical spine */}
       <div className="spine" ref={spineRef} aria-hidden="true">
         {hours.map((t) => (
-          <div key={t} className="sp-hour" style={{ top: pct(t, d.from, d.to) }}><span>{hhmm(t)}</span></div>
+          <div key={t} className="sp-hour" style={{ top: pct(t, d.from, d.to) }}>
+            {Math.abs(t - now) * pxPerMs >= 14 && <span>{hhmm(t)}</span>}
+          </div>
         ))}
         {d.blocks.map((b, i) => {
           const h = (b.end - b.start) * pxPerMs;
-          const showLabel = b.kind === "working" && h >= 18 && !b.linked?.startsWith("ev:");
+          const underWall = d.walls.some((w) => w.start_at_ms < b.end && w.end_at_ms > b.start);
+          const showLabel = b.kind === "working" && h >= 16 && (b.end - b.start >= 30 * MIN || b.current) && !underWall;
           return (
-            <div key={i} className="sp-blk" data-kind={b.kind} data-tall={h >= 34 || undefined}
-              style={{ top: pct(b.start, d.from, d.to), height: `max(2px, ${((b.end - b.start) / span) * 100}%)` }}>
+            <div key={i} className="sp-blk" data-kind={b.kind} data-current={b.current || undefined} data-under={underWall || undefined}
+              title={`${b.label} ${hhmm(b.start)}–${hhmm(b.end)}`}
+              style={{ top: pct(b.start, d.from, d.to), height: `max(${b.current ? 4 : 2}px, ${((b.end - b.start) / span) * 100}%)` }}>
               {showLabel && <span className="sp-lbl">{b.label}</span>}
-              {showLabel && h >= 34 && <span className="sp-tm">{hhmm(b.start)}–{hhmm(b.end)}</span>}
             </div>
           );
         })}
