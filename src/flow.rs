@@ -22,7 +22,6 @@ use std::{
 pub const DEFAULT_REST_SECS: i64 = 300;
 const MIN_REST_SECS: i64 = 60;
 const MAX_REST_SECS: i64 = 7200;
-const FOUR_HOURS_MS: i64 = 14_400_000;
 const DAY_MS: i64 = 86_400_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1069,18 +1068,9 @@ pub fn rank_todos(
         let due_escalated = is_overdue || due_within_24h;
         let effective_urgent = f.urgent || due_escalated;
 
-        let due_bonus = if is_overdue {
-            3.0
-        } else if f
-            .due_at_ms
-            .is_some_and(|ts| ts >= now_ms && ts <= now_ms + FOUR_HOURS_MS)
-        {
-            2.2
-        } else if due_within_24h {
-            1.5
-        } else {
-            0.0
-        };
+        // Light overdue tie-lift only; due proximity escalates `effective_urgent`
+        // so TimeProfile weights genuinely govern priority across windows.
+        let due_bonus = if is_overdue { 0.3 } else { 0.0 };
 
         let size_weight = match f.size.as_str() {
             "short" => profile.w_size_short,

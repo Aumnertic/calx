@@ -823,7 +823,7 @@ async fn mcp_cli_web_bundle_and_v3_migration_end_to_end() {
     assert_eq!(legacy_todos["todos"][0]["goal_id"], Value::Null);
     assert_eq!(legacy_todos["todos"][0]["tracked_item_id"], Value::Null);
 
-    // 2. Verify embedded Web UI bundle serves Goal & Tracking panels.
+    // 2. Verify embedded Web UI bundle serves the 3.0 flow UI.
     let js_resp = app
         .clone()
         .oneshot(Request::builder().uri("/cal.js").body(Body::empty()).unwrap())
@@ -832,7 +832,7 @@ async fn mcp_cli_web_bundle_and_v3_migration_end_to_end() {
     assert_eq!(js_resp.status(), StatusCode::OK);
     let js_bytes = to_bytes(js_resp.into_body(), 4 * 1024 * 1024).await.unwrap();
     let js_text = String::from_utf8_lossy(&js_bytes);
-    assert!(js_text.contains("目标面板") && js_text.contains("事项跟踪"));
+    assert!(!js_text.is_empty() && js_text.contains("/v1/flow"));
 
     // 3. Verify MCP tools for Goals & Tracking.
     let mcp_list = json_at(

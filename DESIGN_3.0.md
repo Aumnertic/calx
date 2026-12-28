@@ -296,10 +296,8 @@ Let `p` be `active_profile` (matching `TimeProfile` window or `fallback-free`). 
    - `due_within_24h = t.due_at_ms.is_some_and(|ts| ts >= now_ms && ts <= now_ms + 86_400_000) || t.due_date.as_deref().is_some_and(|d| d == today_date)`
    - `due_escalated = is_overdue || due_within_24h`
    - `effective_urgent = t.urgent || due_escalated`
-   - `due_bonus`:
-     - `is_overdue` -> `+3.0`
-     - `t.due_at_ms.is_some_and(|ts| ts >= now_ms && ts <= now_ms + 14_400_000)` (within 4 hours) -> `+2.2`
-     - `due_within_24h` -> `+1.5`
+   - `due_bonus` (light overdue tie-lift only, so `TimeProfile` weights genuinely govern priority across windows while due proximity escalates `effective_urgent`):
+     - `is_overdue` -> `+0.3`
      - otherwise -> `0.0`
 
 2. **TimeProfile Attribute Score (`attr_score`)**:

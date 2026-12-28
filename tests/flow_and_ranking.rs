@@ -266,8 +266,9 @@ async fn due_date_escalation_computed_at_rank_time_without_mutating_urgent() {
     assert_eq!(snap.top3.len(), 3);
     assert_eq!(snap.rest.len(), 1);
 
-    // Order: overdue (+3.0 + 1.6) > due_4h (+2.2 + 1.6) > due_today (+1.5 + 1.6) > future (0)
+    // Order: overdue (1.1 + 0.3 = 1.4) > due_4h (1.1, earlier due tie-break) > due_today (1.1, end-of-day due) > future (-0.5)
     assert_eq!(snap.top3[0].todo.id, overdue["id"]);
+    assert!((snap.top3[0].score - 1.4).abs() < 1e-6);
     assert!(snap.top3[0].is_overdue);
     assert!(snap.top3[0].due_escalated);
     assert!(snap.top3[0].effective_urgent);
@@ -275,6 +276,7 @@ async fn due_date_escalation_computed_at_rank_time_without_mutating_urgent() {
     assert_eq!(snap.top3[0].reasons[0], "已逾期");
 
     assert_eq!(snap.top3[1].todo.id, due_4h["id"]);
+    assert!((snap.top3[1].score - 1.1).abs() < 1e-6);
     assert!(!snap.top3[1].is_overdue);
     assert!(snap.top3[1].due_within_24h);
     assert!(snap.top3[1].effective_urgent);
@@ -282,11 +284,13 @@ async fn due_date_escalation_computed_at_rank_time_without_mutating_urgent() {
     assert_eq!(snap.top3[1].reasons[0], "24h内截止");
 
     assert_eq!(snap.top3[2].todo.id, due_today["id"]);
+    assert!((snap.top3[2].score - 1.1).abs() < 1e-6);
     assert!(snap.top3[2].due_within_24h);
     assert!(snap.top3[2].effective_urgent);
     assert!(!snap.top3[2].todo.fields.urgent);
 
     assert_eq!(snap.rest[0].todo.id, future["id"]);
+    assert!((snap.rest[0].score - (-0.5)).abs() < 1e-6);
     assert!(!snap.rest[0].due_escalated);
     assert!(!snap.rest[0].effective_urgent);
 
@@ -1397,4 +1401,354 @@ async fn mcp_flow_habits_and_time_profiles_tools() {
     .await;
     assert_eq!(tp_set["workday"].as_array().unwrap().len(), 1);
     assert_eq!(tp_set["workday"][0]["name"], "自定义窗口");
+}
+
+#[tokio::test]
+async fn time_profile_governs_priority_across_deep_focus_and_light_sweep() {
+    let (db, app) = server_with_share(None);
+    // Monday 2026-12-28
+    let deep_focus_now = ts_shanghai("2026-12-28T10:00:00"); // wd-deep-focus (09:00..12:00)
+    let light_sweep_now = ts_shanghai("2026-12-28T19:30:00"); // wd-light-sweep (19:00..21:00)
+
+    let important_deep = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Design storage engine",
+            "important": true,
+            "urgent": false,
+            "size": "long",
+            "difficulty": "hard"
+        }),
+        201,
+    )
+    .await;
+    let overdue_errand = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Pick up parcel",
+            "important": false,
+            "urgent": false,
+            "size": "short",
+            "difficulty": "easy",
+            "due_date": "2026-12-27"
+        }),
+        201,
+    )
+    .await;
+    let plain_errand = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Clear desktop screenshots",
+            "important": false,
+            "urgent": false,
+            "size": "short",
+            "difficulty": "easy"
+        }),
+        201,
+    )
+    .await;
+
+    // 1. In wd-deep-focus: important hard long task (4.9) beats unimportant overdue short errand (1.4)
+    let deep_snap =
+        flow::snapshot_at(&db, deep_focus_now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(deep_snap.active_profile.id, "wd-deep-focus");
+    assert_eq!(deep_snap.top3.len(), 3);
+    assert_eq!(deep_snap.top3[0].todo.id, important_deep["id"]);
+    assert!((deep_snap.top3[0].score - 4.9).abs() < 1e-6);
+    assert_eq!(deep_snap.top3[1].todo.id, overdue_errand["id"]);
+    assert!(deep_snap.top3[1].is_overdue);
+    assert!(deep_snap.top3[1].effective_urgent);
+    assert!((deep_snap.top3[1].score - 1.4).abs() < 1e-6);
+    assert_eq!(deep_snap.top3[2].todo.id, plain_errand["id"]);
+    assert!((deep_snap.top3[2].score - (-0.5)).abs() < 1e-6);
+
+    // 2. In wd-light-sweep: short easy errands (overdue 5.2, plain 2.9) rank above hard long task (-1.5)
+    let sweep_snap =
+        flow::snapshot_at(&db, light_sweep_now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(sweep_snap.active_profile.id, "wd-light-sweep");
+    assert_eq!(sweep_snap.top3.len(), 3);
+    assert_eq!(sweep_snap.top3[0].todo.id, overdue_errand["id"]);
+    assert!((sweep_snap.top3[0].score - 5.2).abs() < 1e-6);
+    assert_eq!(sweep_snap.top3[1].todo.id, plain_errand["id"]);
+    assert!((sweep_snap.top3[1].score - 2.9).abs() < 1e-6);
+    assert_eq!(sweep_snap.top3[2].todo.id, important_deep["id"]);
+    assert!((sweep_snap.top3[2].score - (-1.5)).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn continuous_flow_invariants_and_fixed_event_visibility_across_sessions() {
+    let (db, app) = server_with_share(None);
+    // Monday 2026-12-28
+    let during_meeting = ts_shanghai("2026-12-28T10:15:00");
+    let between_meetings = ts_shanghai("2026-12-28T11:15:00");
+
+    let meeting_now = json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Architecture Review",
+            "start_at_ms": ts_shanghai("2026-12-28T10:00:00"),
+            "end_at_ms": ts_shanghai("2026-12-28T11:00:00")
+        }),
+        201,
+    )
+    .await;
+    let meeting_next = json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "1:1 Sync",
+            "start_at_ms": ts_shanghai("2026-12-28T11:30:00"),
+            "end_at_ms": ts_shanghai("2026-12-28T12:00:00")
+        }),
+        201,
+    )
+    .await;
+
+    let todo_a = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Active one-off A"}),
+        201,
+    )
+    .await;
+    let todo_b = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Other one-off B"}),
+        201,
+    )
+    .await;
+    let todo_c = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Cancel one-off C"}),
+        201,
+    )
+    .await;
+
+    // Start working on todo_a
+    let work_a = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": todo_a["id"]}),
+        200,
+    )
+    .await;
+    let work_a_id = work_a["session"]["id"].as_str().unwrap().to_owned();
+
+    // 1. During `working`, both active_event and next_fixed_event are cleanly populated
+    let snap_working =
+        flow::snapshot_at(&db, during_meeting, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap_working.current_session.as_ref().unwrap().kind, "working");
+    assert_eq!(
+        snap_working.active_event.as_ref().unwrap().event.id,
+        meeting_now["id"]
+    );
+    assert_eq!(
+        snap_working
+            .next_fixed_event
+            .as_ref()
+            .unwrap()
+            .occurrence
+            .event
+            .id,
+        meeting_next["id"]
+    );
+    assert_eq!(snap_working.next_fixed_event.as_ref().unwrap().starts_in_mins, 75);
+    assert_eq!(snap_working.gap_mins, Some(0));
+
+    // Completing an UNRELATED todo_b does NOT interrupt the working session on todo_a
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/complete", todo_b["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+    let snap_still_a =
+        flow::snapshot_at(&db, during_meeting, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap_still_a.current_session.as_ref().unwrap().id, work_a_id);
+    assert_eq!(snap_still_a.current_session.as_ref().unwrap().kind, "working");
+
+    // 2. Completing active todo_a atomically closes working and opens a live ticking `free` session (zero gap)
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/complete", todo_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+
+    let (closed_end, free_start, open_count): (i64, i64, i64) = db
+        .read(|conn| {
+            let closed_end: i64 = conn.query_row(
+                "SELECT ended_at_ms FROM focus_sessions WHERE id = ?1",
+                [&work_a_id],
+                |r| r.get(0),
+            )?;
+            let free_start: i64 = conn.query_row(
+                "SELECT started_at_ms FROM focus_sessions WHERE ended_at_ms IS NULL AND kind = 'free'",
+                [],
+                |r| r.get(0),
+            )?;
+            let open_count: i64 = conn.query_row(
+                "SELECT count(*) FROM focus_sessions WHERE ended_at_ms IS NULL",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((closed_end, free_start, open_count))
+        })
+        .unwrap();
+    assert_eq!(open_count, 1);
+    assert_eq!(closed_end, free_start);
+
+    // During `free`, active_event and next_fixed_event remain cleanly populated
+    let snap_free =
+        flow::snapshot_at(&db, during_meeting, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap_free.current_session.as_ref().unwrap().kind, "free");
+    assert_eq!(snap_free.current_session.as_ref().unwrap().ended_at_ms, None);
+    assert_eq!(
+        snap_free.active_event.as_ref().unwrap().event.id,
+        meeting_now["id"]
+    );
+    assert_eq!(
+        snap_free
+            .next_fixed_event
+            .as_ref()
+            .unwrap()
+            .occurrence
+            .event
+            .id,
+        meeting_next["id"]
+    );
+    assert_eq!(snap_free.gap_mins, Some(0));
+
+    // 3. During `resting`, active_event and next_fixed_event remain cleanly populated
+    json_at(
+        &app,
+        "POST",
+        "/v1/flow/rest",
+        Some("human-test"),
+        json!({"duration_secs": 300}),
+        200,
+    )
+    .await;
+    let snap_resting =
+        flow::snapshot_at(&db, during_meeting, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap_resting.current_session.as_ref().unwrap().kind, "resting");
+    assert_eq!(
+        snap_resting.active_event.as_ref().unwrap().event.id,
+        meeting_now["id"]
+    );
+    assert_eq!(
+        snap_resting
+            .next_fixed_event
+            .as_ref()
+            .unwrap()
+            .occurrence
+            .event
+            .id,
+        meeting_next["id"]
+    );
+    assert_eq!(snap_resting.gap_mins, Some(0));
+
+    // Between meetings, active_event is None and next_fixed_event is populated with exact gap across resting/working/free
+    let snap_rest_gap =
+        flow::snapshot_at(&db, between_meetings, None, "Asia/Shanghai", false).unwrap();
+    assert!(snap_rest_gap.active_event.is_none());
+    assert_eq!(
+        snap_rest_gap
+            .next_fixed_event
+            .as_ref()
+            .unwrap()
+            .occurrence
+            .event
+            .id,
+        meeting_next["id"]
+    );
+    assert_eq!(snap_rest_gap.gap_mins, Some(15));
+
+    // 4. Cancelling active todo_c also transitions atomically into a live ticking `free` session (zero gap)
+    let work_c = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": todo_c["id"]}),
+        200,
+    )
+    .await;
+    let work_c_id = work_c["session"]["id"].as_str().unwrap().to_owned();
+
+    let snap_work_gap =
+        flow::snapshot_at(&db, between_meetings, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap_work_gap.current_session.as_ref().unwrap().kind, "working");
+    assert!(snap_work_gap.active_event.is_none());
+    assert_eq!(snap_work_gap.gap_mins, Some(15));
+
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/cancel", todo_c["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+
+    let snap_after_cancel =
+        flow::snapshot_at(&db, between_meetings, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(
+        snap_after_cancel.current_session.as_ref().unwrap().kind,
+        "free"
+    );
+    assert_eq!(
+        snap_after_cancel.current_session.as_ref().unwrap().ended_at_ms,
+        None
+    );
+    assert!(snap_after_cancel.active_event.is_none());
+    assert_eq!(snap_after_cancel.gap_mins, Some(15));
+
+    let (cancel_end, cancel_free_start): (i64, i64) = db
+        .read(|conn| {
+            let cancel_end: i64 = conn.query_row(
+                "SELECT ended_at_ms FROM focus_sessions WHERE id = ?1",
+                [&work_c_id],
+                |r| r.get(0),
+            )?;
+            let cancel_free_start: i64 = conn.query_row(
+                "SELECT started_at_ms FROM focus_sessions WHERE ended_at_ms IS NULL AND kind = 'free'",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((cancel_end, cancel_free_start))
+        })
+        .unwrap();
+    assert_eq!(cancel_end, cancel_free_start);
 }

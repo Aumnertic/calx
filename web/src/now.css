@@ -1,0 +1,288 @@
+/* ── NowPanel — Calx 3.0 Continuous-Flow Hero ──────────────────────────────────
+ * Scoped under `.now.now-stream` so every rule cleanly overrides legacy `.now`
+ * rules in styles.css with zero collision. All colors derive dynamically from
+ * Calx 2.0 semantic tokens so Light, Dark, presets, and Custom CSS carry through.
+ */
+
+.now.now-stream {
+  padding: 20px 0 22px;
+}
+
+.now.now-stream[data-mode="free"] {
+  --state: var(--muted);
+}
+
+.now.now-stream[data-mode="free"][data-live] .now-state i {
+  animation: breathe 4.2s ease-in-out infinite;
+}
+
+/* ── Title row + compact inline completion control ────────────────────────── */
+.now.now-stream .now-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.now.now-stream .now-title {
+  margin-top: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.now.now-stream[data-mode="free"] .now-title {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--body);
+  letter-spacing: 0.01em;
+}
+
+.now.now-stream .now-inline-done,
+.now.now-stream .now-inline-done-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  margin-top: 1px;
+  border-radius: var(--r-pill);
+  font: 500 13px/1 var(--sans);
+  white-space: nowrap;
+}
+
+.now.now-stream .now-inline-done svg,
+.now.now-stream .now-inline-done-badge svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.now.now-stream .now-inline-done {
+  background: color-mix(in srgb, var(--work) 14%, var(--inset));
+  color: color-mix(in srgb, var(--title) 86%, var(--work) 14%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work) 32%, var(--edge));
+  transition: background-color .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
+}
+
+.now.now-stream .now-inline-done:hover:not(:disabled),
+.now.now-stream .now-inline-done:focus-visible {
+  background: var(--work);
+  color: var(--paper);
+  box-shadow: none;
+}
+
+.now.now-stream .now-inline-done:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.now.now-stream .now-inline-done-badge {
+  background: color-mix(in srgb, var(--work) 10%, transparent);
+  color: var(--work);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work) 24%, transparent);
+  cursor: default;
+}
+
+:root[data-theme="light"] .now.now-stream .now-inline-done {
+  background: color-mix(in srgb, var(--work) 9%, var(--surface-btn));
+  color: var(--work);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work) 30%, var(--border)), var(--shadow-btn);
+}
+
+:root[data-theme="light"] .now.now-stream .now-inline-done:hover:not(:disabled),
+:root[data-theme="light"] .now.now-stream .now-inline-done:focus-visible {
+  background: var(--work);
+  color: var(--paper);
+  box-shadow: var(--shadow-primary);
+}
+
+/* ── Clock: working dominant, resting countdown, free quiet count-up ──────── */
+.now.now-stream .now-clock-btn {
+  max-width: calc(100% + 14px);
+}
+
+.now.now-stream .now-clock-btn[data-intent="resume"]:hover:not(:disabled) .now-clock-hint,
+.now.now-stream .now-clock-btn[data-intent="resume"]:focus-visible .now-clock-hint {
+  color: var(--work);
+  opacity: 1;
+}
+
+.now.now-stream[data-mode="free"] .now-clock {
+  font-size: clamp(56px, 20vw, 88px);
+  font-weight: 220;
+  color: color-mix(in srgb, var(--title) 78%, var(--muted) 22%);
+}
+
+.now.now-stream[data-mode="free"][data-cold] .now-clock {
+  color: var(--muted);
+  opacity: 0.78;
+}
+
+.now.now-stream[data-mode="resting"] .now-clock-btn {
+  margin-top: 12px;
+}
+
+.now.now-stream[data-mode="resting"] .now-clock-btn .now-clock {
+  margin-top: 0;
+}
+
+/* ── Hard-event interruption strip (calm, unmistakable, never force-stops) ── */
+.now.now-stream .now-interrupt {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 11px 12px 11px 14px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--wall) 11%, var(--page));
+  box-shadow: inset 3px 0 0 var(--wall), inset 0 0 0 1px color-mix(in srgb, var(--wall) 32%, var(--edge));
+}
+
+.now.now-stream .now-interrupt[data-kind="soon"] {
+  background: color-mix(in srgb, var(--wall) 6%, var(--page));
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--wall) 62%, transparent), inset 0 0 0 1px var(--edge);
+}
+
+:root[data-theme="light"] .now.now-stream .now-interrupt {
+  background: color-mix(in srgb, var(--wall) 8%, var(--elevated));
+  box-shadow: inset 3px 0 0 var(--wall), inset 0 0 0 1px color-mix(in srgb, var(--wall) 28%, var(--border)), var(--shadow-btn);
+}
+
+:root[data-theme="light"] .now.now-stream .now-interrupt[data-kind="soon"] {
+  background: color-mix(in srgb, var(--wall) 4%, var(--elevated));
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--wall) 56%, transparent), inset 0 0 0 1px var(--border);
+}
+
+.now.now-stream .now-interrupt-info {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.now.now-stream .now-interrupt-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--wall);
+}
+
+.now.now-stream .now-interrupt-copy {
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--title);
+  overflow-wrap: anywhere;
+}
+
+.now.now-stream .now-interrupt-span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.now.now-stream .now-interrupt-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: 600 13px/1 var(--sans);
+  white-space: nowrap;
+  transition: background-color .15s var(--ease), color .15s var(--ease), opacity .15s, transform .12s var(--ease);
+}
+
+.now.now-stream .now-interrupt-btn[data-kind="active"] {
+  background: var(--title);
+  color: var(--paper);
+  box-shadow: var(--shadow-primary);
+}
+
+.now.now-stream .now-interrupt-btn[data-kind="active"]:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.now.now-stream .now-interrupt-btn[data-kind="soon"] {
+  font-weight: 500;
+  background: var(--surface-btn);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--surface-btn-border), var(--shadow-btn);
+}
+
+.now.now-stream .now-interrupt-btn[data-kind="soon"]:hover:not(:disabled) {
+  background: var(--surface-btn-hover);
+  color: var(--title);
+}
+
+.now.now-stream .now-interrupt-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* ── Subtle empty-list CTA in free mode (only when no tasks exist) ────────── */
+.now.now-stream .now-empty-action {
+  margin-top: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: 500 13.5px/1 var(--sans);
+  background: var(--surface-btn);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--surface-btn-border), var(--shadow-btn);
+  transition: background-color .15s var(--ease), color .15s var(--ease);
+}
+
+.now.now-stream .now-empty-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.now.now-stream .now-empty-action:hover:not(:disabled) {
+  background: var(--surface-btn-hover);
+  color: var(--title);
+}
+
+/* ── Desktop typography & rhythm ─────────────────────────────────────────── */
+@media (min-width: 960px) {
+  .now.now-stream {
+    padding: 44px 0 28px;
+  }
+
+  .now.now-stream .now-title-row {
+    margin-top: 14px;
+    gap: 16px;
+  }
+
+  .now.now-stream[data-mode="free"] .now-title {
+    font-size: 26px;
+  }
+
+  .now.now-stream[data-mode="free"] .now-clock {
+    font-size: 104px;
+  }
+
+  .now.now-stream .now-inline-done,
+  .now.now-stream .now-inline-done-badge {
+    margin-top: 4px;
+  }
+
+  .now.now-stream .now-interrupt {
+    margin-top: 22px;
+    padding: 12px 14px 12px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now.now-stream .now-state i {
+    animation: none !important;
+  }
+}

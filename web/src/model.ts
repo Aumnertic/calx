@@ -1,23 +1,39 @@
 /* Derived view model: what the screen should say, computed from one FlowSnapshot. */
-import type { CalEvent, FlowSnapshot, FocusSessionView, RankedTodo, Todo } from "./types";
+import type { CalEvent, FlowSnapshot, FocusSessionView, Occurrence, RankedTodo, Todo } from "./types";
 
 export type Mode = "free" | "working" | "resting" | "event";
 
 export interface ResumeTarget { todo?: Todo; event?: CalEvent; label: string }
+
+export interface InterruptEvent {
+  kind: "active" | "soon";
+  event: Occurrence;
+  mins: number;
+}
 
 export interface ViewModel {
   mode: Mode;
   session: FocusSessionView | null;
   /** todo linked to the running working session, when still open */
   currentTodo: Todo | null;
-  /** the top suggestion that isn't what's already running */
+  /** the top suggestions that aren't what's already running */
   queue: RankedTodo[];
   /** for resting: the task to go back to */
   resume: ResumeTarget | null;
   allTodos: Todo[];
+  /** active or imminent (<= 10m) fixed event not already linked to the working session */
+  interruptEvent: InterruptEvent | null;
 }
 
-export function buildModel(flow: FlowSnapshot, hidden: string[]): ViewModel {
+const IMMINENT_EVENT_MS = 10 * 60_000;
+
+function isSessionLinkedToEvent(session: FocusSessionView | null, ev: Occurrence): boolean {
+  if (!session || session.kind !== "working" || !session.event_id) return false;
+  return session.event_id === ev.id || (ev.occurrence_id != null && session.event_id === ev.occurrence_id);
+}
+
+export function buildModel(flow: FlowSnapshot, hidden: string[], nowMs?: number): ViewModel {
+  const effectiveNow = nowMs ?? flow.now_ms;
   const session = flow.current_session;
   const hide = new Set(hidden);
   const ranked = [...flow.top3, ...flow.rest].filter((r) => !hide.has(r.todo.id));
@@ -42,13 +58,37 @@ export function buildModel(flow: FlowSnapshot, hidden: string[]): ViewModel {
     if (before?.todo_id && byId.has(before.todo_id)) {
       const todo = byId.get(before.todo_id)!;
       resume = { todo, label: todo.title };
-    } else if (before?.event_id && flow.active_event && flow.active_event.id === before.event_id) {
-      resume = { event: flow.active_event, label: flow.active_event.title };
+    } else if (before?.event_id) {
+      const ev =
+        (flow.active_event && flow.active_event.id === before.event_id ? flow.active_event : null)
+        ?? flow.today_events.find((e) => e.id === before.event_id && e.end_at_ms > effectiveNow)
+        ?? null;
+      if (ev) resume = { event: ev, label: ev.title };
+    }
+  }
+
+  let interruptEvent: InterruptEvent | null = null;
+  if (flow.active_event && flow.active_event.end_at_ms > effectiveNow) {
+    if (!isSessionLinkedToEvent(session, flow.active_event)) {
+      const remainingMins = Math.max(1, Math.ceil((flow.active_event.end_at_ms - effectiveNow) / 60_000));
+      interruptEvent = { kind: "active", event: flow.active_event, mins: remainingMins };
+    }
+  } else if (flow.next_fixed_event) {
+    const ev = flow.next_fixed_event.occurrence;
+    const deltaMs = ev.start_at_ms - effectiveNow;
+    if (!isSessionLinkedToEvent(session, ev)) {
+      if (deltaMs <= 0 && ev.end_at_ms > effectiveNow) {
+        const remainingMins = Math.max(1, Math.ceil((ev.end_at_ms - effectiveNow) / 60_000));
+        interruptEvent = { kind: "active", event: ev, mins: remainingMins };
+      } else if (deltaMs > 0 && deltaMs <= IMMINENT_EVENT_MS) {
+        const mins = Math.max(1, Math.ceil(deltaMs / 60_000));
+        interruptEvent = { kind: "soon", event: ev, mins };
+      }
     }
   }
 
   const queueFinal = resume?.todo ? queue.filter((r) => r.todo.id !== resume!.todo!.id) : queue;
-  return { mode, session, currentTodo, queue: queueFinal, resume, allTodos };
+  return { mode, session, currentTodo, queue: queueFinal, resume, allTodos, interruptEvent };
 }
 
 /** Rest countdown/overtime from a local clock (server values only seed it). */
