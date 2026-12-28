@@ -49,8 +49,8 @@ function rowMenu(todo: Todo, date: string): MenuItem[] {
   return items;
 }
 
-function Row({ todo, ranked, flow, now, quiet, note, action }: {
-  todo: Todo; ranked: RankedTodo | null; flow: FlowSnapshot; now: number; quiet?: boolean; note?: string; action: string;
+function Row({ todo, ranked, flow, now, quiet, note, action, rank }: {
+  todo: Todo; ranked: RankedTodo | null; flow: FlowSnapshot; now: number; quiet?: boolean; note?: string; action: string; rank?: number;
 }) {
   const busy = useCal((s) => s.flowBusy);
   const pending = useCal((s) => s.pending);
@@ -65,6 +65,11 @@ function Row({ todo, ranked, flow, now, quiet, note, action }: {
         onClick={() => void startFocus({ todo_id: todo.id })}
         aria-label={`${action}：${todo.title}`}
       >
+        {rank !== undefined && (
+          <span className="row-rank" data-rank={rank}>
+            {rank}
+          </span>
+        )}
         <span className="row-text">
           <span className="row-title">{todo.title}</span>
           {meta.length > 0 && (
@@ -73,7 +78,6 @@ function Row({ todo, ranked, flow, now, quiet, note, action }: {
             </span>
           )}
         </span>
-        <span className="row-action" aria-hidden="true">{action}</span>
       </button>
       <MenuButton label={`「${todo.title}」的更多操作`} items={rowMenu(todo, flow.date)} className="row-more" />
     </li>
@@ -93,12 +97,13 @@ function FreeSwitchRow({ solo }: { solo: boolean }) {
         onClick={() => void switchToFree()}
         aria-label="切换：自由时间 · 切到自由计时"
       >
-        <span className="q-free-dot" aria-hidden="true" />
+        <span className="q-free-lead" aria-hidden="true">
+          <span className="q-free-dot" />
+        </span>
         <span className="row-text q-free-text">
           <span className="q-free-title">自由时间</span>
           <span className="q-free-meta">切到自由计时</span>
         </span>
-        <span className="q-free-action" aria-hidden="true">切换</span>
       </button>
     </div>
   );
@@ -142,11 +147,11 @@ export function Queue({ flow }: { flow: FlowSnapshot }) {
       )}
       {head.length > 0 && (
         <ul className="rows" data-has-free={showFreeRow || undefined}>
-          {head.map((r) => (
-            <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} />
+          {head.map((r, i) => (
+            <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} rank={i + 1} />
           ))}
-          {expanded && tail.map((r) => (
-            <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} />
+          {expanded && tail.map((r, i) => (
+            <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} rank={head.length + i + 1} />
           ))}
         </ul>
       )}

@@ -7,6 +7,7 @@ import "../dayshape.css";
 
 const HOUR = 3_600_000;
 const MIN = 60_000;
+const MIN_SPINE_REST = 15 * MIN;
 
 export interface DayShapeProps {
   flow: FlowSnapshot;
@@ -291,17 +292,27 @@ export function DayShape({ flow }: DayShapeProps) {
     d.rest >= MIN ? `休息 ${fmtSpan(d.rest / MIN)}` : null,
   ].filter(Boolean).join(" · ");
 
+  // Omit short rest intervals (< 15 min) from the timeline bars while preserving them in the header total.
+  const visibleBlocks = d.blocks.filter(
+    (b) => b.kind !== "resting" || b.end - b.start >= MIN_SPINE_REST,
+  );
+
   return (
     <section className="day day-timeline" aria-label="今天">
       <header className="sec-head">
         <h2>今天</h2>
         <span className="sec-aside">{summary}</span>
       </header>
+      <div className="ds-legend" aria-hidden="true">
+        <span className="ds-legend-item" data-kind="working"><i />专注</span>
+        <span className="ds-legend-item" data-kind="wall"><i />日程</span>
+        <span className="ds-legend-item" data-kind="resting"><i />休息</span>
+      </div>
 
       {/* Mobile: one horizontal ribbon */}
       <div className="ribbon" role="img" aria-label={`今天的时间分布：${summary}`}>
         <span className="ribbon-past" style={{ width: pct(now, d.from, d.to) }} />
-        {d.blocks.map((b, i) => (
+        {visibleBlocks.map((b, i) => (
           <span
             key={i}
             className="rb"
@@ -319,11 +330,13 @@ export function DayShape({ flow }: DayShapeProps) {
           const visEnd = Math.min(w.end, d.to);
           if (visEnd <= visStart) return null;
           const visSpan = visEnd - visStart;
+          const isLive = w.start <= now && w.end > now;
           return (
             <span
               key={w.event.occurrence_id ?? w.event.id}
               className="rb-wall"
               data-past={w.end <= now || undefined}
+              data-live={isLive || undefined}
               title={wallTitle(w)}
               style={{
                 left: pct(visStart, d.from, d.to),
@@ -337,7 +350,8 @@ export function DayShape({ flow }: DayShapeProps) {
                 return (
                   <span
                     key={idx}
-                    className="rb-wall-fill"
+                    className="rb-wall-focus"
+                    data-current={s.current || undefined}
                     style={{
                       left: `${((sStart - visStart) / visSpan) * 100}%`,
                       width: `${((sEnd - sStart) / visSpan) * 100}%`,
@@ -373,7 +387,7 @@ export function DayShape({ flow }: DayShapeProps) {
           );
         })}
 
-        {d.blocks.map((b, i) => {
+        {visibleBlocks.map((b, i) => {
           const visStart = Math.max(b.start, d.from);
           const visEnd = Math.min(b.end, d.to);
           if (visEnd <= visStart) return null;
@@ -384,21 +398,13 @@ export function DayShape({ flow }: DayShapeProps) {
 
           const size =
             b.kind === "working"
-              ? boxH >= 36 ? "tall" : boxH >= 20 ? "normal" : boxH >= 13 ? "compact" : "micro"
-              : boxH >= 36 ? "tall" : boxH >= 20 ? "normal" : boxH >= 14 ? "compact" : "micro";
+              ? boxH >= 36 ? "tall" : boxH >= 20 ? "normal" : boxH >= 12 ? "compact" : "micro"
+              : boxH >= 36 ? "tall" : boxH >= 20 ? "normal" : boxH >= 11 ? "compact" : "micro";
 
           const showLabel = size !== "micro";
           const showTime = size === "tall";
           const displayLabel = b.label.trim() || (b.kind === "resting" ? "休息" : "专注");
-
-          const isMicroRest = b.kind === "resting" && size === "micro" && !b.current;
           const minPx = b.current ? 4 : 3;
-          const styleTop = isMicroRest
-            ? `${topPct + heightPct / 2}%`
-            : `calc(${topPct}% + 1px)`;
-          const styleHeight = isMicroRest
-            ? `max(4px, ${heightPct}%)`
-            : `max(${minPx}px, calc(${heightPct}% - 2px))`;
 
           return (
             <div
@@ -408,9 +414,21 @@ export function DayShape({ flow }: DayShapeProps) {
               data-size={size}
               data-current={b.current || undefined}
               title={blockTitle(b)}
-              style={{ top: styleTop, height: styleHeight }}
+              style={{
+                top: `calc(${topPct}% + 1px)`,
+                height: `max(${minPx}px, calc(${heightPct}% - 2px))`,
+              }}
             >
-              {showLabel && <span className="sp-lbl">{displayLabel}</span>}
+              {showLabel && (
+                b.current ? (
+                  <span className="sp-lbl-row">
+                    <i className="sp-live-dot" />
+                    <span className="sp-lbl">{displayLabel}</span>
+                  </span>
+                ) : (
+                  <span className="sp-lbl">{displayLabel}</span>
+                )
+              )}
               {showTime && <span className="sp-tm">{`${hhmm(b.start)}–${hhmm(b.end)}`}</span>}
             </div>
           );
@@ -427,6 +445,7 @@ export function DayShape({ flow }: DayShapeProps) {
           const topPct = clampRatio(visStart, d.from, d.to) * 100;
           const heightPct = (visSpan / span) * 100;
           const hasFocus = w.workedMs >= MIN;
+          const isLive = w.start <= now && w.end > now;
 
           const colStyle =
             w.cols > 1
@@ -442,6 +461,7 @@ export function DayShape({ flow }: DayShapeProps) {
               key={w.event.occurrence_id ?? w.event.id}
               className="sp-wall"
               data-past={w.end <= now || undefined}
+              data-live={isLive || undefined}
               data-size={size}
               data-focused={hasFocus || undefined}
               data-current={w.hasCurrentFocus || undefined}
@@ -452,29 +472,20 @@ export function DayShape({ flow }: DayShapeProps) {
                 ...colStyle,
               }}
             >
-              {w.focusSlices.map((s, idx) => {
-                const sStart = Math.max(s.start, visStart);
-                const sEnd = Math.min(s.end, visEnd);
-                if (sEnd <= sStart) return null;
-                return (
-                  <span
-                    key={idx}
-                    className="sp-wall-fill"
-                    data-current={s.current || undefined}
-                    style={{
-                      top: `${((sStart - visStart) / visSpan) * 100}%`,
-                      height: `${((sEnd - sStart) / visSpan) * 100}%`,
-                    }}
-                  />
-                );
-              })}
-              <span className="sp-lbl">{w.event.title}</span>
+              {size === "compact" && hasFocus ? (
+                <span className="sp-lbl-row">
+                  <span className="sp-lbl">{w.event.title}</span>
+                  <i className="sp-wall-dot" data-current={w.hasCurrentFocus || undefined} />
+                </span>
+              ) : (
+                <span className="sp-lbl">{w.event.title}</span>
+              )}
               {size !== "compact" && (
                 <span className="sp-wall-meta">
                   <span className="sp-tm">{eventSpan(w.event)}</span>
                   {hasFocus && (
-                    <span className="sp-wall-focus-tag">
-                      <i className="sp-wall-dot" />
+                    <span className="sp-wall-focus-tag" data-current={w.hasCurrentFocus || undefined}>
+                      <i className="sp-wall-dot" data-current={w.hasCurrentFocus || undefined} />
                       {size === "tall" && (w.hasCurrentFocus ? "专注中" : "已专注")}
                     </span>
                   )}

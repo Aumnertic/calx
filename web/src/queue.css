@@ -5,7 +5,7 @@
  */
 
 .queue.switch-queue {
-  --q-free-rim: var(--edge);
+  --q-rail: 22px;
   margin-top: 8px;
 }
 
@@ -48,7 +48,6 @@
   align-items: center;
   min-width: 0;
   border-top: 1px solid var(--edge);
-  transition: background-color 0.14s var(--ease);
 }
 
 .queue.switch-queue .rows .row:last-child {
@@ -64,21 +63,52 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  min-height: 60px;
-  padding: 10px 4px 10px 2px;
+  min-height: 58px;
+  margin: 2px 0;
+  padding: 10px 10px 10px 6px;
   text-align: left;
   border-radius: var(--r-row);
-  transition: background-color 0.14s var(--ease);
+  transition: background-color 0.14s var(--ease), transform 0.12s var(--ease);
 }
 
-.queue.switch-queue .row-main:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--hover) 58%, transparent);
+.queue.switch-queue .row-main:hover:not(:disabled),
+.queue.switch-queue .row-main:focus-visible {
+  background: color-mix(in srgb, var(--hover) 82%, transparent);
 }
 
 .queue.switch-queue .row-main:active:not(:disabled) {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--hover) 100%, var(--title) 4%);
+  transform: scale(0.996);
+}
+
+.queue.switch-queue .row[data-starting] .row-main {
+  background: color-mix(in srgb, var(--work) 10%, var(--hover));
+}
+
+.queue.switch-queue .row-rank {
+  flex: none;
+  width: var(--q-rail);
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 13px/1 var(--num);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--muted) 78%, var(--dim) 22%);
+  transition: color 0.14s var(--ease);
+}
+
+.queue.switch-queue .row-rank[data-rank="1"] {
+  font-weight: 600;
+  color: var(--title);
+}
+
+.queue.switch-queue .row-main:hover:not(:disabled) .row-rank,
+.queue.switch-queue .row-main:focus-visible .row-rank,
+.queue.switch-queue .row[data-starting] .row-rank {
+  color: var(--title);
 }
 
 .queue.switch-queue .row-text {
@@ -99,6 +129,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  transition: color 0.14s var(--ease);
 }
 
 .queue.switch-queue .row-meta {
@@ -122,30 +153,6 @@
   color: var(--dim);
 }
 
-.queue.switch-queue .row-action {
-  margin-left: auto;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 0 13px;
-  border-radius: var(--r-pill);
-  font: 500 13px/1 var(--sans);
-  color: var(--ink);
-  background: var(--surface-btn);
-  box-shadow: inset 0 0 0 1px var(--surface-btn-border), var(--shadow-btn);
-  transition: background-color 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
-}
-
-.queue.switch-queue .row-main:hover:not(:disabled) .row-action,
-.queue.switch-queue .row-main:focus-visible .row-action,
-.queue.switch-queue .row[data-starting] .row-action {
-  background: var(--title);
-  color: var(--paper);
-  box-shadow: none;
-}
-
 .queue.switch-queue .row-more {
   width: 44px;
   height: 48px;
@@ -158,23 +165,18 @@
   color: var(--title);
 }
 
+.queue.switch-queue .row[data-quiet] .row-main {
+  padding-left: 8px;
+}
+
 .queue.switch-queue .row[data-quiet] .row-title {
   color: var(--muted);
   font-weight: 450;
 }
 
-.queue.switch-queue .row[data-quiet] .row-action {
-  color: var(--muted);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--edge);
-}
-
-.queue.switch-queue .row[data-quiet] .row-main:hover:not(:disabled) .row-action,
-.queue.switch-queue .row[data-quiet] .row-main:focus-visible .row-action,
-.queue.switch-queue .row[data-quiet][data-starting] .row-action {
-  background: var(--title);
-  color: var(--paper);
-  box-shadow: none;
+.queue.switch-queue .row[data-quiet] .row-main:hover:not(:disabled) .row-title,
+.queue.switch-queue .row[data-quiet] .row-main:focus-visible .row-title {
+  color: var(--title);
 }
 
 /* ── Equal-citizen Free Time switch row ──────────────────── */
@@ -193,32 +195,42 @@
   min-width: 0;
   min-height: 56px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  padding: 10px 4px 10px 2px;
+  margin: 2px 0;
+  padding: 10px 10px 10px 6px;
   text-align: left;
   border-radius: var(--r-row);
-  transition: background-color 0.14s var(--ease);
+  transition: background-color 0.14s var(--ease), transform 0.12s var(--ease);
 }
 
-/* Align the Free Time "切换" pill with the candidate rows' "切换" column above it */
-.queue.switch-queue .q-free:not([data-solo]) .q-free-btn {
-  padding-right: 38px;
-}
-
-.queue.switch-queue .q-free-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--hover) 52%, transparent);
+.queue.switch-queue .q-free-btn:hover:not(:disabled),
+.queue.switch-queue .q-free-btn:focus-visible {
+  background: color-mix(in srgb, var(--hover) 78%, transparent);
 }
 
 .queue.switch-queue .q-free-btn:active:not(:disabled) {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--hover) 100%, var(--title) 4%);
+  transform: scale(0.996);
+}
+
+.queue.switch-queue .q-free[data-starting] .q-free-btn {
+  background: color-mix(in srgb, var(--work) 10%, var(--hover));
+}
+
+.queue.switch-queue .q-free-lead {
+  flex: none;
+  width: var(--q-rail);
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .queue.switch-queue .q-free-dot {
   flex: none;
   width: 9px;
   height: 9px;
-  margin-left: 2px;
   border-radius: 50%;
   border: 1.5px solid var(--muted);
   background: color-mix(in srgb, var(--muted) 16%, transparent);
@@ -239,7 +251,7 @@
 .queue.switch-queue .q-free-title {
   font-size: 15px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.38;
   color: var(--body);
   transition: color 0.14s var(--ease);
 }
@@ -254,36 +266,6 @@
   font-size: 12.5px;
   line-height: 1.35;
   color: var(--dim);
-}
-
-.queue.switch-queue .q-free-action {
-  margin-left: auto;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 0 13px;
-  border-radius: var(--r-pill);
-  font: 500 13px/1 var(--sans);
-  color: var(--muted);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--q-free-rim);
-  transition: background-color 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
-}
-
-.queue.switch-queue .q-free-btn:hover:not(:disabled) .q-free-action,
-.queue.switch-queue .q-free-btn:focus-visible .q-free-action {
-  color: var(--title);
-  background: var(--surface-btn);
-  box-shadow: inset 0 0 0 1px var(--surface-btn-border), var(--shadow-btn);
-}
-
-.queue.switch-queue .q-free-btn:active:not(:disabled) .q-free-action,
-.queue.switch-queue .q-free[data-starting] .q-free-action {
-  background: var(--title);
-  color: var(--paper);
-  box-shadow: none;
 }
 
 /* ── Expandable drawer & parked items ────────────────────── */
@@ -324,16 +306,30 @@
 
 /* ── Light Mode refinements ──────────────────────────────── */
 
-:root[data-theme="light"] .queue.switch-queue {
-  --q-free-rim: var(--border);
+:root[data-theme="light"] .queue.switch-queue .row-main:hover:not(:disabled),
+:root[data-theme="light"] .queue.switch-queue .row-main:focus-visible {
+  background: color-mix(in srgb, var(--inset) 88%, transparent);
 }
 
-:root[data-theme="light"] .queue.switch-queue .row-main:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--inset) 62%, transparent);
+:root[data-theme="light"] .queue.switch-queue .row-main:active:not(:disabled) {
+  background: var(--hover);
 }
 
-:root[data-theme="light"] .queue.switch-queue .q-free-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--inset) 54%, transparent);
+:root[data-theme="light"] .queue.switch-queue .row[data-starting] .row-main {
+  background: color-mix(in srgb, var(--work) 8%, var(--inset));
+}
+
+:root[data-theme="light"] .queue.switch-queue .q-free-btn:hover:not(:disabled),
+:root[data-theme="light"] .queue.switch-queue .q-free-btn:focus-visible {
+  background: color-mix(in srgb, var(--inset) 84%, transparent);
+}
+
+:root[data-theme="light"] .queue.switch-queue .q-free-btn:active:not(:disabled) {
+  background: var(--hover);
+}
+
+:root[data-theme="light"] .queue.switch-queue .q-free[data-starting] .q-free-btn {
+  background: color-mix(in srgb, var(--work) 8%, var(--inset));
 }
 
 /* ── Touch & Desktop tuning ──────────────────────────────── */
@@ -346,50 +342,33 @@
   .queue.switch-queue .row-title {
     font-size: 16px;
   }
+
+  .queue.switch-queue .row-rank {
+    height: 23px;
+    font-size: 13.5px;
+  }
+
+  .queue.switch-queue .q-free-lead {
+    height: 21px;
+  }
 }
 
 @media (hover: none) {
   .queue.switch-queue .row-main:hover:not(:disabled) {
     background: transparent;
   }
-  .queue.switch-queue .row-main:hover:not(:disabled) .row-action {
-    background: var(--surface-btn);
-    color: var(--ink);
-    box-shadow: inset 0 0 0 1px var(--surface-btn-border), var(--shadow-btn);
-  }
-  .queue.switch-queue .row-main:active:not(:disabled) .row-action {
-    background: var(--title);
-    color: var(--paper);
-    box-shadow: none;
-  }
-  .queue.switch-queue .row[data-quiet] .row-main:hover:not(:disabled) .row-action {
-    background: transparent;
-    color: var(--muted);
-    box-shadow: inset 0 0 0 1px var(--edge);
-  }
   .queue.switch-queue .q-free-btn:hover:not(:disabled) {
     background: transparent;
-  }
-  .queue.switch-queue .q-free-btn:hover:not(:disabled) .q-free-action {
-    color: var(--muted);
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--q-free-rim);
-  }
-  .queue.switch-queue .q-free-btn:active:not(:disabled) .q-free-action {
-    background: var(--title);
-    color: var(--paper);
-    box-shadow: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .queue.switch-queue .rows .row,
   .queue.switch-queue .row-main,
-  .queue.switch-queue .row-action,
+  .queue.switch-queue .row-rank,
+  .queue.switch-queue .row-title,
   .queue.switch-queue .q-free-btn,
   .queue.switch-queue .q-free-dot,
   .queue.switch-queue .q-free-title,
-  .queue.switch-queue .q-free-action,
   .queue.switch-queue .more-link,
   .queue.switch-queue .more-link svg {
     transition: none;

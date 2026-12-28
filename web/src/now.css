@@ -102,6 +102,23 @@
   max-width: calc(100% + 14px);
 }
 
+.now.now-stream .now-clock-hint {
+  max-width: 100%;
+  line-height: 1.35;
+}
+
+.now.now-stream .now-clock-hint > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now.now-stream .now-clock-btn[data-intent="resume"] .now-clock-hint {
+  color: var(--muted);
+  opacity: 0.92;
+}
+
 .now.now-stream .now-clock-btn[data-intent="resume"]:hover:not(:disabled) .now-clock-hint,
 .now.now-stream .now-clock-btn[data-intent="resume"]:focus-visible .now-clock-hint {
   color: var(--work);

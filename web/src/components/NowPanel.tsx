@@ -120,14 +120,6 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
         clockHintText = `轻点回到「${resume.label}」`;
         clockAriaLabel = `轻点计时器，回到：${resume.label}`;
         clockTitle = `轻点计时器回到：${resume.label}`;
-        actions.push({
-          label: resume.label,
-          kicker: "回到",
-          icon: <Back />,
-          onClick: resumeAction,
-          primary: true,
-          className: "act-resume",
-        });
       }
     }
   } else if (mode === "event" && flow.active_event) {
