@@ -30,10 +30,14 @@ inbox = "@default"
 
 # Official holidays (休) and make-up workdays (班) from State Council notices,
 # fetched twice a day in the NateScarlet/holiday-cn format. Honors HTTPS_PROXY.
+# Also drives workday/off_day TimeProfile selection and workdays/offdays habits.
 [workdays]
 enabled = false
 # url = "https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/{year}.json"
 
-# Put AUMN_CAL_HUMAN_TOKEN, AUMN_CAL_AGENT_TOKEN and AUMN_CAL_ICS_TOKEN in this
-# profile's secrets.env (mode 0600) as distinct random secrets.
-# Clients using a UDS still authenticate with their scoped token.
+# Put AUMN_CAL_HUMAN_TOKEN, AUMN_CAL_AGENT_TOKEN, AUMN_CAL_ICS_TOKEN, and
+# (optional) AUMN_CAL_SHARE_TOKEN in this profile's secrets.env (mode 0600) as
+# distinct random secrets.
+# - AUMN_CAL_SHARE_TOKEN enables strictly GET-only /s/<token> and
+#   /v1/public/<token>/{flow,stream} (must not contain '/'; rejected as Bearer).
+# - Clients using a UDS still authenticate with their scoped Bearer token.
