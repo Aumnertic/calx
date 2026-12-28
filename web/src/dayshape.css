@@ -1,0 +1,710 @@
+/* ── DayShape — Calx 3.0 Warm-Paper Editorial Timeline ──────────────────────────
+ * Scoped under `.day.day-timeline` so every rule cleanly supersedes legacy
+ * `.day`/`.spine`/`.ribbon` rules in styles.css regardless of import order.
+ * All tones derive dynamically from Calx 2.0 semantic tokens so Light, Dark,
+ * presets (pine/amber/slate), and Custom CSS carry through automatically.
+ */
+
+.day.day-timeline {
+  --ds-grid: color-mix(in srgb, var(--edge) 74%, transparent);
+  --ds-hour-ink: var(--dim);
+
+  /* Focus (working) — celadon sage on obsidian warm paper */
+  --ds-work-bg: color-mix(in srgb, var(--work) 13%, var(--page));
+  --ds-work-bg-hover: color-mix(in srgb, var(--work) 19%, var(--page));
+  --ds-work-border: color-mix(in srgb, var(--work) 24%, var(--edge));
+  --ds-work-rail: color-mix(in srgb, var(--work) 78%, transparent);
+  --ds-work-ink: color-mix(in srgb, var(--title) 88%, var(--work) 12%);
+  --ds-work-meta: color-mix(in srgb, var(--muted) 86%, var(--work) 14%);
+
+  --ds-work-cur-bg: color-mix(in srgb, var(--work) 24%, var(--page));
+  --ds-work-cur-border: color-mix(in srgb, var(--work) 48%, transparent);
+  --ds-work-cur-rail: var(--work);
+
+  /* Rest — warm parchment amber */
+  --ds-rest-bg: color-mix(in srgb, var(--rest) 14%, var(--page));
+  --ds-rest-bg-hover: color-mix(in srgb, var(--rest) 20%, var(--page));
+  --ds-rest-border: color-mix(in srgb, var(--rest) 28%, var(--edge));
+  --ds-rest-rail: color-mix(in srgb, var(--rest) 74%, transparent);
+  --ds-rest-pill: color-mix(in srgb, var(--rest) 44%, var(--page));
+  --ds-rest-ink: color-mix(in srgb, var(--title) 82%, var(--rest) 18%);
+  --ds-rest-cur-bg: color-mix(in srgb, var(--rest) 26%, var(--page));
+  --ds-rest-cur-border: color-mix(in srgb, var(--rest) 52%, transparent);
+  --ds-rest-cur-rail: var(--rest);
+
+  /* Fixed events (walls) — architectural pewter slate */
+  --ds-wall-bg: color-mix(in srgb, var(--wall) 11%, var(--page));
+  --ds-wall-bg-hover: color-mix(in srgb, var(--wall) 16%, var(--page));
+  --ds-wall-hatch: color-mix(in srgb, var(--wall) 9%, transparent);
+  --ds-wall-border: color-mix(in srgb, var(--wall) 34%, var(--edge));
+  --ds-wall-rail: color-mix(in srgb, var(--wall) 74%, transparent);
+  --ds-wall-ink: var(--title);
+  --ds-wall-meta: var(--muted);
+
+  --ds-wall-past-bg: color-mix(in srgb, var(--wall) 7%, var(--paper));
+  --ds-wall-past-hatch: color-mix(in srgb, var(--wall) 6%, transparent);
+  --ds-wall-past-border: color-mix(in srgb, var(--wall) 22%, var(--edge));
+  --ds-wall-past-rail: color-mix(in srgb, var(--wall) 46%, transparent);
+  --ds-wall-past-ink: var(--body);
+
+  --ds-wall-focus-fill: color-mix(in srgb, var(--work) 16%, transparent);
+  --ds-wall-focus-cur-fill: color-mix(in srgb, var(--work) 24%, transparent);
+  --ds-wall-focus-dot: var(--work);
+
+  /* Upcoming open gap */
+  --ds-gap-bg: color-mix(in srgb, var(--page) 56%, transparent);
+  --ds-gap-border: color-mix(in srgb, var(--border) 82%, transparent);
+  --ds-gap-ink: var(--muted);
+
+  /* Current time rule */
+  --ds-now-line: var(--title);
+  --ds-now-ink: var(--title);
+
+  margin-top: 26px;
+  user-select: none;
+  -webkit-user-select: none;
+  caret-color: transparent;
+  cursor: default;
+}
+
+:root[data-theme="light"] .day.day-timeline {
+  --ds-grid: color-mix(in srgb, var(--edge) 86%, transparent);
+  --ds-hour-ink: var(--dim);
+
+  /* Focus (working) — luminous mineral sage wash on warm parchment */
+  --ds-work-bg: color-mix(in srgb, var(--work) 10%, var(--paper));
+  --ds-work-bg-hover: color-mix(in srgb, var(--work) 15%, var(--paper));
+  --ds-work-border: color-mix(in srgb, var(--work) 24%, var(--edge));
+  --ds-work-rail: color-mix(in srgb, var(--work) 78%, transparent);
+  --ds-work-ink: color-mix(in srgb, var(--title) 82%, var(--work) 18%);
+  --ds-work-meta: color-mix(in srgb, var(--muted) 84%, var(--work) 16%);
+
+  --ds-work-cur-bg: color-mix(in srgb, var(--work) 17%, var(--paper));
+  --ds-work-cur-border: color-mix(in srgb, var(--work) 42%, transparent);
+  --ds-work-cur-rail: var(--work);
+
+  /* Rest — airy warm apricot-ochre, never muddy brown */
+  --ds-rest-bg: color-mix(in srgb, var(--rest) 10%, var(--paper));
+  --ds-rest-bg-hover: color-mix(in srgb, var(--rest) 15%, var(--paper));
+  --ds-rest-border: color-mix(in srgb, var(--rest) 26%, var(--edge));
+  --ds-rest-rail: color-mix(in srgb, var(--rest) 68%, transparent);
+  --ds-rest-pill: color-mix(in srgb, var(--rest) 36%, var(--paper));
+  --ds-rest-ink: color-mix(in srgb, var(--title) 76%, var(--rest) 24%);
+  --ds-rest-cur-bg: color-mix(in srgb, var(--rest) 18%, var(--paper));
+  --ds-rest-cur-border: color-mix(in srgb, var(--rest) 44%, transparent);
+  --ds-rest-cur-rail: var(--rest);
+
+  /* Fixed events (walls) — serene slate paper card with whisper hatch */
+  --ds-wall-bg: color-mix(in srgb, var(--wall) 8%, var(--paper));
+  --ds-wall-bg-hover: color-mix(in srgb, var(--wall) 12%, var(--paper));
+  --ds-wall-hatch: color-mix(in srgb, var(--wall) 7%, transparent);
+  --ds-wall-border: color-mix(in srgb, var(--wall) 34%, var(--edge));
+  --ds-wall-rail: color-mix(in srgb, var(--wall) 74%, transparent);
+  --ds-wall-ink: var(--title);
+  --ds-wall-meta: var(--muted);
+
+  --ds-wall-past-bg: color-mix(in srgb, var(--wall) 5%, var(--paper));
+  --ds-wall-past-hatch: color-mix(in srgb, var(--wall) 4.5%, transparent);
+  --ds-wall-past-border: color-mix(in srgb, var(--wall) 22%, var(--edge));
+  --ds-wall-past-rail: color-mix(in srgb, var(--wall) 46%, transparent);
+  --ds-wall-past-ink: var(--body);
+
+  --ds-wall-focus-fill: color-mix(in srgb, var(--work) 11%, transparent);
+  --ds-wall-focus-cur-fill: color-mix(in srgb, var(--work) 18%, transparent);
+  --ds-wall-focus-dot: var(--work);
+
+  /* Upcoming open gap */
+  --ds-gap-bg: color-mix(in srgb, var(--page) 68%, transparent);
+  --ds-gap-border: color-mix(in srgb, var(--border) 92%, transparent);
+  --ds-gap-ink: var(--muted);
+}
+
+.day.day-timeline * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ── Mobile horizontal ribbon ─────────────────────────── */
+.day.day-timeline .ribbon {
+  position: relative;
+  height: 36px;
+  margin-top: 10px;
+  border-radius: 10px;
+  background: var(--page);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.day.day-timeline .ribbon-past {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+
+.day.day-timeline .rb {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--work) 72%, var(--page));
+  opacity: 1;
+}
+
+:root[data-theme="light"] .day.day-timeline .rb {
+  background: color-mix(in srgb, var(--work) 62%, var(--page));
+}
+
+.day.day-timeline .rb[data-current] {
+  background: var(--work);
+  z-index: 2;
+}
+
+.day.day-timeline .rb[data-kind="resting"] {
+  top: 13px;
+  bottom: 13px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rest) 58%, var(--page));
+}
+
+:root[data-theme="light"] .day.day-timeline .rb[data-kind="resting"] {
+  background: color-mix(in srgb, var(--rest) 52%, var(--page));
+}
+
+.day.day-timeline .rb[data-kind="resting"][data-current] {
+  top: 11px;
+  bottom: 11px;
+  background: var(--rest);
+}
+
+.day.day-timeline .rb-wall {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 5px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--ds-wall-border);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 4px,
+      var(--ds-wall-hatch) 4px 5px
+    ),
+    var(--ds-wall-bg);
+}
+
+.day.day-timeline .rb-wall[data-past] {
+  box-shadow: inset 0 0 0 1px var(--ds-wall-past-border);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 4px,
+      var(--ds-wall-past-hatch) 4px 5px
+    ),
+    var(--ds-wall-past-bg);
+}
+
+.day.day-timeline .rb-wall-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--ds-wall-focus-fill);
+}
+
+.day.day-timeline .rb-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  margin-left: -0.75px;
+  z-index: 4;
+  background: var(--ds-now-line);
+}
+
+.day.day-timeline .ribbon-ticks {
+  position: relative;
+  height: 18px;
+  margin-top: 4px;
+  font: 11px/18px var(--num);
+  color: var(--ds-hour-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.day.day-timeline .ribbon-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.day.day-timeline .ribbon-ticks span[data-align="start"] {
+  transform: none;
+}
+
+.day.day-timeline .ribbon-ticks span[data-align="end"] {
+  transform: translateX(-100%);
+}
+
+/* ── Desktop vertical spine ───────────────────────────── */
+.day.day-timeline .spine {
+  display: none;
+  position: relative;
+  flex: 1;
+  min-height: 320px;
+  margin: 16px 0 14px 48px;
+}
+
+.day.day-timeline .sp-hour {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px solid var(--ds-grid);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-hour span {
+  position: absolute;
+  left: -48px;
+  top: -8px;
+  width: 40px;
+  text-align: right;
+  font: 11px/16px var(--num);
+  color: var(--ds-hour-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus & rest blocks — crisp un-bent geometry with clipped straight accent rail */
+.day.day-timeline .sp-blk {
+  position: absolute;
+  left: 8px;
+  right: 0;
+  z-index: 1;
+  padding: 0 9px 0 11px;
+  border-radius: 2px 6px 6px 2px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  background: var(--ds-work-bg);
+  box-shadow: inset 0 0 0 1px var(--ds-work-border);
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+
+.day.day-timeline .sp-blk::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  z-index: 2;
+  background: var(--ds-work-rail);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-blk:hover {
+  background: var(--ds-work-bg-hover);
+}
+
+.day.day-timeline .sp-blk[data-size="tall"] {
+  justify-content: flex-start;
+  padding: 4px 9px 3px 11px;
+}
+
+.day.day-timeline .sp-blk[data-size="compact"] {
+  padding: 0 8px 0 10px;
+}
+
+.day.day-timeline .sp-blk[data-size="micro"] {
+  padding: 0;
+  border-radius: 2px 4px 4px 2px;
+}
+
+.day.day-timeline .sp-blk .sp-lbl {
+  position: relative;
+  z-index: 1;
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--ds-work-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day.day-timeline .sp-blk[data-size="compact"] .sp-lbl {
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.day.day-timeline .sp-blk .sp-tm {
+  position: relative;
+  z-index: 1;
+  font: 10.5px/13px var(--num);
+  color: var(--ds-work-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Active focus block */
+.day.day-timeline .sp-blk[data-current] {
+  z-index: 3;
+  border-radius: 2px 6px 2px 2px;
+  background: var(--ds-work-cur-bg);
+  box-shadow: inset 0 0 0 1px var(--ds-work-cur-border);
+}
+
+.day.day-timeline .sp-blk[data-current]::before {
+  background: var(--ds-work-cur-rail);
+}
+
+.day.day-timeline .sp-blk[data-current] .sp-lbl {
+  color: var(--title);
+  font-weight: 600;
+}
+
+/* Rest blocks */
+.day.day-timeline .sp-blk[data-kind="resting"] {
+  background: var(--ds-rest-bg);
+  box-shadow: inset 0 0 0 1px var(--ds-rest-border);
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"]:hover {
+  background: var(--ds-rest-bg-hover);
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"]::before {
+  background: var(--ds-rest-rail);
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"] .sp-lbl {
+  color: var(--ds-rest-ink);
+}
+
+/* Short rest intervals — delicate recessed warm-amber breather bar, never jammed */
+.day.day-timeline .sp-blk[data-kind="resting"][data-size="micro"] {
+  left: 12px;
+  right: 10px;
+  transform: translateY(-50%);
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  justify-content: center;
+  align-items: stretch;
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-size="micro"]::before {
+  display: none;
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-size="micro"]::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: clamp(2.5px, calc(100% - 2px), 4.5px);
+  border-radius: 999px;
+  background: var(--ds-rest-pill);
+  transition: background-color .15s ease;
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-size="micro"]:hover::after {
+  background: var(--ds-rest-rail);
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-current] {
+  z-index: 3;
+  background: var(--ds-rest-cur-bg);
+  box-shadow: inset 0 0 0 1px var(--ds-rest-cur-border);
+  border-radius: 2px 6px 2px 2px;
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-current]::before {
+  display: block;
+  background: var(--ds-rest-cur-rail);
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-current][data-size="micro"] {
+  left: 8px;
+  right: 0;
+  transform: none;
+  overflow: hidden;
+}
+
+.day.day-timeline .sp-blk[data-kind="resting"][data-current][data-size="micro"]::after {
+  display: none;
+}
+
+/* Fixed calendar events (walls) — unified single card, zero nested double borders */
+.day.day-timeline .sp-wall {
+  position: absolute;
+  left: 8px;
+  right: 0;
+  z-index: 2;
+  padding: 5px 9px 4px 11px;
+  border-radius: 2px 6px 6px 2px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px var(--ds-wall-border);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 6px,
+      var(--ds-wall-hatch) 6px 7px
+    ),
+    var(--ds-wall-bg);
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+
+.day.day-timeline .sp-wall::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  z-index: 2;
+  background: var(--ds-wall-rail);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-wall:hover {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 6px,
+      var(--ds-wall-hatch) 6px 7px
+    ),
+    var(--ds-wall-bg-hover);
+}
+
+.day.day-timeline .sp-wall[data-past] {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px var(--ds-wall-past-border);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 6px,
+      var(--ds-wall-past-hatch) 6px 7px
+    ),
+    var(--ds-wall-past-bg);
+}
+
+.day.day-timeline .sp-wall[data-past]::before {
+  background: var(--ds-wall-past-rail);
+}
+
+.day.day-timeline .sp-wall[data-size="normal"] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 9px 0 11px;
+}
+
+.day.day-timeline .sp-wall[data-size="compact"] {
+  justify-content: center;
+  padding: 0 8px 0 10px;
+}
+
+/* Integrated borderless focus coverage wash clipped flush inside the single wall card */
+.day.day-timeline .sp-wall-fill {
+  position: absolute;
+  left: 3px;
+  right: 1px;
+  z-index: 0;
+  background: var(--ds-wall-focus-fill);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-wall-fill[data-current] {
+  background: var(--ds-wall-focus-cur-fill);
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--work) 65%, transparent);
+}
+
+.day.day-timeline .sp-wall .sp-lbl {
+  position: relative;
+  z-index: 1;
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 600;
+  color: var(--ds-wall-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day.day-timeline .sp-wall[data-past] .sp-lbl {
+  font-weight: 500;
+  color: var(--ds-wall-past-ink);
+}
+
+.day.day-timeline .sp-wall[data-size="compact"] .sp-lbl {
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.day.day-timeline .sp-wall-meta {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.day.day-timeline .sp-wall .sp-tm {
+  font: 11px/14px var(--num);
+  color: var(--ds-wall-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.day.day-timeline .sp-wall[data-size="normal"] .sp-tm {
+  font-size: 10.5px;
+}
+
+.day.day-timeline .sp-wall-focus-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 10.5px/14px var(--sans);
+  color: var(--ds-work-meta);
+  white-space: nowrap;
+}
+
+.day.day-timeline .sp-wall-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--ds-wall-focus-dot);
+}
+
+/* Upcoming open gap — calm editorial indicator with zero border punch-out */
+.day.day-timeline .sp-gap {
+  position: absolute;
+  left: 8px;
+  right: 0;
+  z-index: 1;
+  margin-top: 0;
+  max-height: none;
+  border-radius: 6px;
+  border: 1px dashed var(--ds-gap-border);
+  background: var(--ds-gap-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-gap span {
+  padding: 0;
+  background: transparent;
+  font: 500 11px/1 var(--sans);
+  letter-spacing: 0.02em;
+  color: var(--ds-gap-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day.day-timeline .sp-gap[data-compact] {
+  border: 0;
+  background: transparent;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.day.day-timeline .sp-gap[data-compact]::before,
+.day.day-timeline .sp-gap[data-compact]::after {
+  content: "";
+  flex: 1;
+  height: 0;
+  border-top: 1px dashed var(--ds-gap-border);
+}
+
+/* Current time hairline & dot */
+.day.day-timeline .sp-now {
+  position: absolute;
+  left: -4px;
+  right: 0;
+  z-index: 4;
+  height: 0;
+  border-top: 1.5px solid var(--ds-now-line);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -4.25px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ds-now-line);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.day.day-timeline .sp-now span {
+  position: absolute;
+  left: -44px;
+  top: -8.5px;
+  width: 40px;
+  padding: 0 2px 0 0;
+  text-align: right;
+  font: 600 11px/16px var(--num);
+  color: var(--ds-now-ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Read-only share page (mobile shows spine directly) */
+.app[data-readonly] .day.day-timeline {
+  margin-top: 8px;
+}
+
+.app[data-readonly] .day.day-timeline .spine {
+  display: block;
+  height: max(420px, 62vh);
+  flex: none;
+  margin-bottom: 18px;
+}
+
+.app[data-readonly] .day.day-timeline .ribbon,
+.app[data-readonly] .day.day-timeline .ribbon-ticks {
+  display: none;
+}
+
+/* Desktop sticky sidebar */
+@media (min-width: 960px) {
+  .day.day-timeline {
+    margin-top: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 4px;
+  }
+
+  .day.day-timeline .ribbon,
+  .day.day-timeline .ribbon-ticks {
+    display: none;
+  }
+
+  .day.day-timeline .spine,
+  .app[data-readonly] .day.day-timeline .spine {
+    display: block;
+    flex: 1;
+    height: auto;
+    margin: 14px 0 14px 48px;
+  }
+}

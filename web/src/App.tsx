@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { getState, useCal } from "./store";
 import {
-  bootstrap, closeSheet, deleteFromSheet, findTodo, openCreateSheet, openEditSheet, saveSheetDraft, startFocus,
-  startFocusFromSheet, startRest, switchToFree, todoToDraft, toggleSheetCheckbox,
+  bootstrap, closeSheet, closeUpcoming, deleteFromSheet, findTodo, openCreateSheet, openEditSheet, saveSheetDraft,
+  startFocus, startFocusFromSheet, startRest, switchToFree, todoToDraft, toggleSheetCheckbox,
 } from "./actions";
 import { buildModel } from "./model";
 import { initTheme } from "./theme";
@@ -12,6 +12,7 @@ import { NowPanel } from "./components/NowPanel";
 import { Queue } from "./components/Queue";
 import { DayShape } from "./components/DayShape";
 import { SettingsSheet } from "./components/SettingsSheet";
+import { UpcomingView } from "./components/UpcomingView";
 import { AccessGate, Toast } from "./components/Overlays";
 
 const EMPTY_DRAFT: ActionItemDraft = todoToDraft(null);
@@ -37,12 +38,46 @@ function SheetHost() {
   );
 }
 
+function UpcomingHost() {
+  const readOnly = useCal((s) => s.readOnly);
+  const open = useCal((s) => s.upcomingOpen);
+  const loading = useCal((s) => s.upcomingLoading);
+  const events = useCal((s) => s.upcomingEvents);
+  const workdays = useCal((s) => s.upcomingWorkdays);
+  const flow = useCal((s) => s.flow);
+  const hidden = useCal((s) => s.hidden);
+
+  const todos = useMemo(() => {
+    if (!flow) return [];
+    const hide = new Set(hidden);
+    return [...flow.top3, ...flow.rest]
+      .map((r) => r.todo)
+      .filter((t) => !hide.has(t.id) && (t.due_date != null || t.due_at_ms != null));
+  }, [flow, hidden]);
+
+  if (readOnly || !flow) return null;
+  return (
+    <UpcomingView
+      open={open}
+      onClose={closeUpcoming}
+      events={events}
+      workdays={workdays}
+      todos={todos}
+      todayDate={flow.date}
+      timezone={flow.timezone}
+      loading={loading}
+      readOnly={readOnly}
+      onSelectTodo={readOnly ? undefined : (todo) => { closeUpcoming(); openEditSheet(todo); }}
+    />
+  );
+}
+
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const s = getState();
-      if (s.readOnly || !s.authenticated || s.sheet || s.settingsOpen || !s.flow) return;
+      if (s.readOnly || !s.authenticated || s.sheet || s.settingsOpen || s.upcomingOpen || !s.flow) return;
       const target = e.target as Element;
       if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
       const vm = buildModel(s.flow, s.hidden);
@@ -130,6 +165,7 @@ export function App() {
       )}
       {!readOnly && (
         <>
+          <UpcomingHost />
           <SheetHost />
           <SettingsSheet />
           <Toast />

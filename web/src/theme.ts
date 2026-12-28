@@ -49,7 +49,7 @@ export const CALX_2_PALETTE: Record<ThemeMode, Record<string, string>> = {
     title: "#23241f",
     body: "#484a41",
     muted: "#696b60",
-    dim: "#78796d",
+    dim: "#6e7064",
     border: "#d5d3c7",
     edge: "#e2e0d6",
     accent: "#696289",

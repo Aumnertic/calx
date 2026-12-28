@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { getState, useCal } from "../store";
-import { logout, openCreateSheet, openSettings } from "../actions";
+import { logout, openCreateSheet, openSettings, toggleUpcoming } from "../actions";
 import { dayLabel, weekdayLabel } from "../time";
 import { getSavedThemeMode, subscribeTheme, toggleThemeMode } from "../theme";
-import { Exit, Eye, Moon, Plus, Sliders, Sun } from "./Icons";
+import { Calendar, Exit, Eye, Moon, Plus, Sliders, Sun } from "./Icons";
 import { MenuButton } from "./Menu";
 import { ProposalPill } from "./Proposals";
 
@@ -13,6 +13,7 @@ export function Header() {
   const ready = useCal((s) => s.ready);
   const connection = useCal((s) => s.connection);
   const authenticated = useCal((s) => s.authenticated);
+  const upcomingOpen = useCal((s) => s.upcomingOpen);
   const theme = useSyncExternalStore(subscribeTheme, getSavedThemeMode);
 
   const date = flow?.date;
@@ -40,6 +41,28 @@ export function Header() {
         ) : (
           <>
             <ProposalPill />
+            <button
+              type="button"
+              className="top-upcoming"
+              aria-label="近期日程与截止"
+              aria-expanded={upcomingOpen}
+              data-active={upcomingOpen || undefined}
+              title="近期日程与截止"
+              disabled={!authenticated}
+              onClick={toggleUpcoming}
+            >
+              <Calendar />
+              <span>近期</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn top-theme"
+              aria-label={theme === "light" ? "切换到暗色模式" : "切换到亮色模式"}
+              title={theme === "light" ? "切换到暗色模式" : "切换到亮色模式"}
+              onClick={toggleThemeMode}
+            >
+              {theme === "light" ? <Moon /> : <Sun />}
+            </button>
             <button type="button" className="icon-btn" aria-label="添加一件事 (N)" title="添加一件事 (N)" disabled={!authenticated} onClick={() => openCreateSheet()}>
               <Plus />
             </button>
@@ -48,11 +71,6 @@ export function Header() {
               className="top-menu"
               items={[
                 { label: "设置", icon: <Sliders />, onSelect: () => void openSettings() },
-                {
-                  label: theme === "light" ? "切换到暗色" : "切换到亮色",
-                  icon: theme === "light" ? <Moon /> : <Sun />,
-                  onSelect: toggleThemeMode,
-                },
                 {
                   label: "退出登录",
                   icon: <Exit />,

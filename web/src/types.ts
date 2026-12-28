@@ -25,6 +25,14 @@ export interface CalEvent {
   source?: string;
 }
 
+export type Occurrence = CalEvent;
+
+export interface WorkdayItem {
+  date: string;
+  off_day: boolean;
+  name: string;
+}
+
 export interface Todo {
   id: string;
   title: string;

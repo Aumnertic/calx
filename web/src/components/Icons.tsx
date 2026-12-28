@@ -29,3 +29,4 @@ export const ArrowUpRight = (p: P) => <svg {...base(p)}><path d="M7 13 13 7M8 7h
 export const Reopen = (p: P) => <svg {...base(p)}><path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1" /><path d="M4.5 4.5v3h3" /></svg>;
 export const Palette = (p: P) => <svg {...base(p)}><path d="M10 3.5a6.5 6.5 0 1 0 0 13c1 0 1.5-.6 1.5-1.3 0-1-.9-1.2-.9-2.1 0-.7.6-1.1 1.3-1.1h1.6a3 3 0 0 0 3-3c0-3-2.9-5.5-6.5-5.5Z" /><circle cx="6.8" cy="9" r=".9" fill="currentColor" /><circle cx="9.5" cy="6.5" r=".9" fill="currentColor" /><circle cx="13" cy="7.5" r=".9" fill="currentColor" /></svg>;
 export const Chevron = (p: P) => <svg {...base(p)}><path d="m8 5 5 5-5 5" /></svg>;
+export const Calendar = (p: P) => <svg {...base(p)}><rect x="3.5" y="4.5" width="13" height="12" rx="2" /><path d="M6.5 2.8v3M13.5 2.8v3M3.5 8.5h13" /></svg>;

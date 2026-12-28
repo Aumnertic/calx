@@ -25,6 +25,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
   let kicker: string | null = null;
   let title = "";
   let clock: string | null = null;
+  let clockAction: (() => void) | null = null;
   let meta: ReactNode = null;
   let note: string | null = null;
   let progress: number | null = null;
@@ -38,18 +39,18 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
     since = `${hhmm(session.started_at_ms)} 开始`;
     title = currentTodo?.title ?? session.label ?? "专注";
     clock = fmtClock((now - session.started_at_ms) / 1000);
+    clockAction = () => void startRest(300);
     meta = wall;
     if (flow.soft_nudge.window_changed_since_session_start) {
       note = `已进入「${flow.soft_nudge.current_profile_name}」时段，不打断你，做完再换`;
     }
     if (currentTodo && !currentTodo.repeat_rule) {
-      actions.push({ label: "完成", icon: <Check />, onClick: () => void completeTodo(currentTodo), className: "act-done" });
+      actions.push({ label: "完成", icon: <Check />, onClick: () => void completeTodo(currentTodo), primary: true, className: "act-done" });
     } else if (currentTodo && currentTodo.daily_done_date !== flow.date) {
-      actions.push({ label: "今天做过了", icon: <Check />, onClick: () => void markHabitDone(currentTodo), className: "act-done" });
+      actions.push({ label: "今天做过了", icon: <Check />, onClick: () => void markHabitDone(currentTodo), primary: true, className: "act-done" });
     } else {
-      actions.push({ label: "先放下", icon: <Pause />, onClick: () => void switchToFree() });
+      actions.push({ label: "先放下", icon: <Pause />, onClick: () => void switchToFree(), primary: true });
     }
-    actions.push({ label: "休息 5 分钟", icon: <Cup />, onClick: () => void startRest(300), primary: true, className: "act-rest" });
     if (currentTodo) menu.push({ label: "编辑这件事", icon: <Pencil />, onSelect: () => openEditSheet(currentTodo) });
     if (actions[0].label !== "先放下") menu.push({ label: "先放下，转为空闲", icon: <Pause />, onSelect: () => void switchToFree() });
   } else if (mode === "resting" && session) {
@@ -78,7 +79,6 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
     since = `${hhmm(ev.start_at_ms)}–${hhmm(ev.end_at_ms)}`;
     title = ev.title;
     meta = `还有 ${fmtSpan((ev.end_at_ms - now) / 60_000)}结束`;
-    actions.push({ label: "休息 5 分钟", icon: <Cup />, onClick: () => void startRest(300), className: "act-rest" });
     actions.push({ label: "记为专注", icon: <Play />, onClick: () => void startFocus({ event_id: ev.id }), primary: true, className: "act-start" });
   } else {
     stateLabel = "空闲";
@@ -94,13 +94,11 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
       meta = taskMeta(top.todo, top, flow.date, now).map((p, i) => (
         <span key={i} data-tone={p.tone}>{p.text}</span>
       ));
-      actions.push({ label: "休息 5 分钟", icon: <Cup />, onClick: () => void startRest(300), className: "act-rest" });
       actions.push({ label: "开始", icon: <Play />, onClick: () => void startFocus({ todo_id: top.todo.id }), primary: true, className: "act-start" });
       menu.push({ label: "编辑这件事", icon: <Pencil />, onSelect: () => openEditSheet(top.todo) });
     } else {
       title = "清单空了";
       meta = "助手添加的新事项会出现在这里。";
-      actions.push({ label: "休息 5 分钟", icon: <Cup />, onClick: () => void startRest(300), className: "act-rest" });
       actions.push({ label: "添加一件事", icon: <Plus />, onClick: () => openCreateSheet(), primary: true, className: "act-new" });
     }
   }
@@ -120,7 +118,26 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
           ) : title}
         </h1>
       )}
-      {clock && <div className="now-clock" role="timer">{clock}</div>}
+      {clock && (
+        clockAction && !readOnly ? (
+          <button
+            type="button"
+            className="now-clock-btn"
+            disabled={busy}
+            onClick={clockAction}
+            aria-label="轻点计时器，开始休息 5 分钟"
+            title="轻点计时器开始休息 5 分钟 (R)"
+          >
+            <span className="now-clock" role="timer">{clock}</span>
+            <span className="now-clock-hint" aria-hidden="true">
+              <Cup />
+              <span>轻点计时休息 5 分钟</span>
+            </span>
+          </button>
+        ) : (
+          <div className="now-clock" role="timer">{clock}</div>
+        )
+      )}
       {progress !== null && (
         <div className="now-bar" aria-hidden="true"><span style={{ transform: `scaleX(${progress})` }} /></div>
       )}

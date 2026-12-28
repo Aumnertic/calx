@@ -5,6 +5,7 @@ import type {
   CalEvent,
   FlowSnapshot,
   FlowSwitchResponse,
+  Occurrence,
   ShareLinkResponse,
   TaskDifficulty,
   TaskSize,
@@ -12,13 +13,15 @@ import type {
   TimeProfileInput,
   TimeProfilesResponse,
   Todo,
+  WorkdayItem,
 } from "./types";
-import { setZone } from "./time";
+import { addDays, getZone, instant, setZone, today } from "./time";
 
 /* ── Refresh plumbing ────────────────────────────────────── */
 
 let session: AbortController | null = null;
 let inflightFlow: AbortController | null = null;
+let inflightUpcoming: AbortController | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let sessionEpoch = 0;
 
@@ -29,7 +32,12 @@ export function queueRefresh(delay = 60) {
     if (shareToken && !shareInvalid) refreshTimer = setTimeout(() => void refreshPublicFlow(), delay);
     return;
   }
-  if (authenticated) refreshTimer = setTimeout(() => void refreshFlow(), delay);
+  if (authenticated) {
+    refreshTimer = setTimeout(() => {
+      void refreshFlow();
+      if (getState().upcomingOpen) void refreshUpcoming(true);
+    }, delay);
+  }
 }
 
 function applySnapshot(snapshot: FlowSnapshot, extra: Partial<ReturnType<typeof getState>> = {}) {
@@ -149,11 +157,13 @@ export function expireSession(notice = "", reloginUrl = "/auth/login") {
   sessionEpoch++;
   session?.abort();
   inflightFlow?.abort();
+  inflightUpcoming?.abort();
   clearTimeout(refreshTimer);
   setState({
     authenticated: false, authChecked: true, reloginUrl, connection: "offline", ready: false, notice,
-    flow: null, flowBusy: false, pending: null, sheet: null, settingsOpen: false, timeProfiles: null,
-    shareLink: null, toast: null,
+    flow: null, flowBusy: false, pending: null, sheet: null, settingsOpen: false,
+    upcomingOpen: false, upcomingLoading: false, upcomingEvents: [], upcomingWorkdays: [],
+    timeProfiles: null, shareLink: null, toast: null,
   });
 }
 
@@ -464,6 +474,63 @@ export async function openSettings() {
 
 export function closeSettings() {
   setState({ settingsOpen: false });
+}
+
+/* ── Upcoming 14-day overview ────────────────────────────── */
+
+export async function refreshUpcoming(silent = false) {
+  const { authenticated, readOnly, flow } = getState();
+  if (readOnly || !authenticated) return;
+  const epoch = sessionEpoch;
+  inflightUpcoming?.abort();
+  const controller = new AbortController();
+  inflightUpcoming = controller;
+
+  const tz = flow?.timezone || getZone();
+  const fromDate = flow?.date || today();
+  const toDateExclusive = addDays(fromDate, 14);
+  const fromMs = instant(fromDate, "00:00", tz, true);
+  const toMs = instant(toDateExclusive, "00:00", tz, true);
+
+  if (!silent) setState({ upcomingLoading: true });
+  try {
+    const [eventsRes, workdaysRes] = await Promise.all([
+      api<{ events: Occurrence[] }>(
+        `/v1/events?from_ms=${fromMs}&to_ms=${toMs}&status=confirmed`,
+        { signal: controller.signal },
+      ),
+      api<{ days: WorkdayItem[] }>(
+        `/v1/workdays?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDateExclusive)}`,
+        { signal: controller.signal },
+      ).catch(() => ({ days: [] as WorkdayItem[] })),
+    ]);
+    if (controller.signal.aborted || epoch !== sessionEpoch || !getState().authenticated) return;
+    setState({
+      upcomingLoading: false,
+      upcomingEvents: eventsRes.events ?? [],
+      upcomingWorkdays: workdaysRes.days ?? [],
+    });
+  } catch (error) {
+    if (controller.signal.aborted || epoch !== sessionEpoch || !getState().authenticated) return;
+    setState({ upcomingLoading: false });
+    if (!silent) report(error);
+  }
+}
+
+export function openUpcoming() {
+  if (!canWrite()) return;
+  setState({ upcomingOpen: true });
+  void refreshUpcoming(false);
+}
+
+export function closeUpcoming() {
+  inflightUpcoming?.abort();
+  setState({ upcomingOpen: false, upcomingLoading: false });
+}
+
+export function toggleUpcoming() {
+  if (getState().upcomingOpen) closeUpcoming();
+  else openUpcoming();
 }
 
 export async function saveTimeProfiles(dayType: TimeProfileDayType, profiles: TimeProfileInput[]): Promise<string | null> {
