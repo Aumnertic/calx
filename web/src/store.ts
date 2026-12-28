@@ -3,10 +3,14 @@ import type {
   Connection,
   EditorState,
   Ev,
+  FlowSnapshot,
   Goal,
   Mode,
+  ShareLinkResponse,
+  SheetState,
   SidebarTab,
   Surface,
+  TimeProfilesResponse,
   Todo,
   TrackedItem,
   TrackedItemDetail,
@@ -25,7 +29,24 @@ export interface CardState {
   rect: { top: number; left: number; right: number; bottom: number };
 }
 
+function detectShareToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const match = window.location.pathname.match(/^\/s\/([^/]+)\/?$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+const INITIAL_SHARE_TOKEN = detectShareToken();
+
 export interface CalState {
+  /** Strictly true when booted on /s/:token public share route. */
+  readOnly: boolean;
+  shareToken: string | null;
+  shareInvalid: boolean;
   authenticated: boolean;
   authChecked: boolean;
   reloginUrl: string;
@@ -41,6 +62,17 @@ export interface CalState {
   mini: string;
   /** -1 / 1 when the last navigation paged backwards / forwards (drives slide direction) */
   direction: number;
+  /* Calx 3.0 Flow state */
+  flow: FlowSnapshot | null;
+  /** server now_ms - client Date.now() at last snapshot fetch */
+  clockOffsetMs: number;
+  flowBusy: boolean;
+  selectedFlowTodoId: string | null;
+  sheet: SheetState | null;
+  timeProfileSheetOpen: boolean;
+  timeProfiles: TimeProfilesResponse | null;
+  shareLink: ShareLinkResponse | null;
+  /* Secondary surfaces (Calendar / Goals / Tracking) */
   events: Ev[];
   upcoming: Ev[];
   todos: Todo[];
@@ -65,18 +97,29 @@ export interface CalState {
 }
 
 let state: CalState = {
+  readOnly: INITIAL_SHARE_TOKEN !== null,
+  shareToken: INITIAL_SHARE_TOKEN,
+  shareInvalid: false,
   authenticated: false,
-  authChecked: false,
+  authChecked: INITIAL_SHARE_TOKEN !== null,
   reloginUrl: "/auth/login",
   connection: "offline",
   ready: false,
   loadedKey: "",
   day: today(),
   mode: "week",
-  surface: "calendar",
+  surface: "flow",
   sidebarTab: "todos",
   mini: monthStart(today()),
   direction: 0,
+  flow: null,
+  clockOffsetMs: 0,
+  flowBusy: false,
+  selectedFlowTodoId: null,
+  sheet: null,
+  timeProfileSheetOpen: false,
+  timeProfiles: null,
+  shareLink: null,
   events: [],
   upcoming: [],
   todos: [],

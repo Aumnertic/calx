@@ -7,6 +7,7 @@ const base = (props: SVGProps<SVGSVGElement>) => ({
 
 export const ChevronLeft = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>;
 export const ChevronRight = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M6 3.5 10.5 8 6 12.5" /></svg>;
+export const ChevronDown = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M3.5 6 8 10.5 12.5 6" /></svg>;
 export const Plus = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M8 3v10M3 8h10" /></svg>;
 export const Close = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="m4 4 8 8M12 4l-8 8" /></svg>;
 export const Pin = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M8 14s4.5-4 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 10 8 14 8 14Z" /><circle cx="8" cy="6.5" r="1.6" /></svg>;
@@ -26,3 +27,16 @@ export const Pause = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="
 export const Reopen = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M3 6.5V3h3.5" /><path d="M3.4 3.4A5.5 5.5 0 1 1 2.8 9" /></svg>;
 export const Archive = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="2.3" y="3" width="11.4" height="2.8" rx="0.8" /><path d="M3.4 5.8v6.4a1 1 0 0 0 1 1h7.2a1 1 0 0 0 1-1V5.8M6.5 8.6h3" /></svg>;
 export const LinkIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M6.8 9.2 9.2 6.8" /><path d="M5.6 11.8 4.4 13a2.4 2.4 0 0 1-3.4-3.4l1.6-1.6a2.4 2.4 0 0 1 3.4 0" transform="translate(1 -1)" /><path d="m9.4 4.2 1.2-1.2a2.4 2.4 0 0 1 3.4 3.4l-1.6 1.6a2.4 2.4 0 0 1-3.4 0" transform="translate(-0.6 0.6)" /></svg>;
+export const Play = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M5 3.6 12.2 8 5 12.4V3.6Z" fill="currentColor" strokeLinejoin="round" /></svg>;
+export const Coffee = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M3 6.5h8v3.2a3.2 3.2 0 0 1-3.2 3.2H6.2A3.2 3.2 0 0 1 3 9.7V6.5Z" /><path d="M11 7.3h1.3a1.7 1.7 0 0 1 0 3.4H11" /><path d="M5.2 3.5c0 .9.6 1.1.6 1.9M8.2 3.5c0 .9.6 1.1.6 1.9" /></svg>;
+export const Sliders = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M3 4.5h10M3 8h10M3 11.5h10" /><circle cx="6" cy="4.5" r="1.4" fill="currentColor" /><circle cx="10.5" cy="8" r="1.4" fill="currentColor" /><circle cx="7" cy="11.5" r="1.4" fill="currentColor" /></svg>;
+export const SkipForward = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M3.5 4.2 9.2 8l-5.7 3.8V4.2Z" /><path d="M12 4.2v7.6" /></svg>;
+export const Copy = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="5.2" y="5.2" width="7.8" height="7.8" rx="1.6" /><path d="M10.8 5.2V4a1.4 1.4 0 0 0-1.4-1.4H4A1.4 1.4 0 0 0 2.6 4v5.4A1.4 1.4 0 0 0 4 10.8h1.2" /></svg>;
+export const Eye = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4-6.2-4-6.2-4Z" /><circle cx="8" cy="8" r="1.8" /></svg>;
+export const CalendarIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="2.5" y="3.5" width="11" height="10" rx="1.8" /><path d="M2.5 6.8h11M5.5 2.2v2.4M10.5 2.2v2.4" /></svg>;
+export const Spark = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M8 2.2 9.5 6.5 13.8 8 9.5 9.5 8 13.8 6.5 9.5 2.2 8 6.5 6.5 8 2.2Z" /></svg>;
+export const Lock = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" /></svg>;
+export const Wind = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M2.5 6.2h7.2a1.8 1.8 0 1 0-1.8-1.8M2.5 9.2h9.5a1.8 1.8 0 1 1-1.8 1.8M2.5 12.2h4.8" /></svg>;
+export const Sun = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><circle cx="8" cy="8" r="3" /><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" /></svg>;
+export const Moon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12.8 9.8A5.2 5.2 0 1 1 6.2 3.2a4.3 4.3 0 0 0 6.6 6.6Z" /></svg>;
+export const Palette = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M8 2.4a5.6 5.6 0 1 0 0 11.2h.9a1.4 1.4 0 0 0 1-2.4 1.3 1.3 0 0 1 1-2.2h1.3A1.8 1.8 0 0 0 14 7.2 5.4 5.4 0 0 0 8 2.4Z" /><circle cx="5.4" cy="7.2" r="0.7" fill="currentColor" /><circle cx="7.6" cy="5.2" r="0.7" fill="currentColor" /><circle cx="10.4" cy="6" r="0.7" fill="currentColor" /></svg>;

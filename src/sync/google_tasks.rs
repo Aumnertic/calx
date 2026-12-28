@@ -500,6 +500,17 @@ fn remote_fields(
         goal_id: local.and_then(|f| f.goal_id.clone()),
         tracked_item_id: local.and_then(|f| f.tracked_item_id.clone()),
         priority: local.map(|f| f.priority).unwrap_or(2),
+        important: local.map(|f| f.important).unwrap_or(false),
+        urgent: local.map(|f| f.urgent).unwrap_or(false),
+        size: local
+            .map(|f| f.size.clone())
+            .unwrap_or_else(|| "short".into()),
+        difficulty: local
+            .map(|f| f.difficulty.clone())
+            .unwrap_or_else(|| "easy".into()),
+        repeat_rule: local.and_then(|f| f.repeat_rule.clone()),
+        daily_done_date: local.and_then(|f| f.daily_done_date.clone()),
+        daily_skipped_date: local.and_then(|f| f.daily_skipped_date.clone()),
     };
     Ok(candidate)
 }

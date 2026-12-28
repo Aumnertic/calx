@@ -255,6 +255,16 @@ struct TodoOptions {
     goal_id: Option<String>,
     #[arg(long)]
     tracked_item_id: Option<String>,
+    #[arg(long)]
+    important: bool,
+    #[arg(long)]
+    urgent: bool,
+    #[arg(long)]
+    size: Option<String>,
+    #[arg(long)]
+    difficulty: Option<String>,
+    #[arg(long)]
+    repeat_rule: Option<String>,
 }
 
 #[derive(Args)]
@@ -747,6 +757,11 @@ impl TodoOptions {
             || self.scheduled_event_id.is_some()
             || self.goal_id.is_some()
             || self.tracked_item_id.is_some()
+            || self.important
+            || self.urgent
+            || self.size.is_some()
+            || self.difficulty.is_some()
+            || self.repeat_rule.is_some()
     }
 
     fn body(self, common: CommonArgs, timezone: Option<&str>) -> Result<Value> {
@@ -757,6 +772,17 @@ impl TodoOptions {
         value["scheduled_event_id"] = json!(self.scheduled_event_id);
         value["goal_id"] = json!(self.goal_id);
         value["tracked_item_id"] = json!(self.tracked_item_id);
+        value["important"] = json!(self.important);
+        value["urgent"] = json!(self.urgent);
+        if let Some(size) = self.size {
+            value["size"] = json!(size);
+        }
+        if let Some(difficulty) = self.difficulty {
+            value["difficulty"] = json!(difficulty);
+        }
+        if let Some(repeat_rule) = self.repeat_rule {
+            value["repeat_rule"] = json!(repeat_rule);
+        }
         if let Some(due) = self.due {
             match time::date(&due) {
                 Ok(date) => value["due_date"] = json!(date.to_string()),

@@ -32,10 +32,83 @@ pub struct TodoFields {
     pub tracked_item_id: Option<String>,
     #[serde(default = "priority")]
     pub priority: u8,
+    #[serde(default)]
+    pub important: bool,
+    #[serde(default)]
+    pub urgent: bool,
+    #[serde(default = "default_size")]
+    pub size: String,
+    #[serde(default = "default_difficulty")]
+    pub difficulty: String,
+    #[serde(default)]
+    pub repeat_rule: Option<String>,
+    #[serde(default)]
+    pub daily_done_date: Option<String>,
+    #[serde(default)]
+    pub daily_skipped_date: Option<String>,
 }
 
 fn inbox() -> String {
     "inbox".into()
+}
+
+pub(crate) fn default_size() -> String {
+    "short".into()
+}
+
+pub(crate) fn default_difficulty() -> String {
+    "easy".into()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DailyDoneRequest {
+    pub version: Option<i64>,
+    #[serde(default = "default_true")]
+    pub done: bool,
+    pub date: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DailySkipRequest {
+    pub version: Option<i64>,
+    #[serde(default = "default_true")]
+    pub skip: bool,
+    pub date: Option<String>,
+}
+
+/// Validate and canonicalize a `repeat_rule` value.
+pub fn canonicalize_repeat_rule(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if matches!(
+        trimmed,
+        "daily" | "weekdays" | "weekends" | "workdays" | "offdays"
+    ) {
+        return Ok(trimmed.to_owned());
+    }
+    if trimmed.starts_with('[') {
+        let mut days: Vec<i64> = serde_json::from_str(trimmed).map_err(|_| {
+            Error::invalid(
+                "repeat_rule must be daily, weekdays, weekends, workdays, offdays, or a non-empty JSON array of ISO weekdays 1..=7",
+            )
+        })?;
+        if days.is_empty() || !days.iter().all(|&d| (1..=7).contains(&d)) {
+            return Err(Error::invalid(
+                "custom repeat_rule must be a non-empty array of ISO weekdays 1..=7",
+            ));
+        }
+        days.sort_unstable();
+        days.dedup();
+        return serde_json::to_string(&days).map_err(|error| Error::Internal(error.into()));
+    }
+    Err(Error::invalid(
+        "repeat_rule must be daily, weekdays, weekends, workdays, offdays, or a non-empty JSON array of ISO weekdays 1..=7",
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -86,6 +159,21 @@ impl TodoFields {
             return Err(Error::invalid(
                 "priority must be 0..3 and list_slug must be nonempty",
             ));
+        }
+        if !matches!(self.size.as_str(), "short" | "medium" | "long") {
+            return Err(Error::invalid("size must be one of short, medium, long"));
+        }
+        if !matches!(self.difficulty.as_str(), "easy" | "hard") {
+            return Err(Error::invalid("difficulty must be one of easy, hard"));
+        }
+        if let Some(rule) = self.repeat_rule.as_deref() {
+            self.repeat_rule = Some(canonicalize_repeat_rule(rule)?);
+        }
+        if let Some(done_date) = &self.daily_done_date {
+            time::date(done_date)?;
+        }
+        if let Some(skipped_date) = &self.daily_skipped_date {
+            time::date(skipped_date)?;
         }
         // Only new or moved todos are checked, so legacy rows stay editable.
         if old.is_none_or(|old| old.fields.list_slug != self.list_slug)
@@ -167,6 +255,13 @@ impl Todo {
                 goal_id: row.get("goal_id")?,
                 tracked_item_id: row.get("tracked_item_id")?,
                 priority: row.get("priority")?,
+                important: row.get("important")?,
+                urgent: row.get("urgent")?,
+                size: row.get("size")?,
+                difficulty: row.get("difficulty")?,
+                repeat_rule: row.get("repeat_rule")?,
+                daily_done_date: row.get("daily_done_date")?,
+                daily_skipped_date: row.get("daily_skipped_date")?,
             },
             status: row.get("status")?,
             completed_at_ms: row.get("completed_at_ms")?,
@@ -222,14 +317,18 @@ impl Todo {
         let f = &self.fields;
         tx.prepare_cached(
             "INSERT INTO todos(id,list_slug,parent_id,source,external_id,source_ref,title,notes,due_date,
-                 due_at_ms,scheduled_event_id,goal_id,tracked_item_id,status,priority,completed_at_ms,version,created_at_ms,updated_at_ms)
+                 due_at_ms,scheduled_event_id,goal_id,tracked_item_id,status,priority,completed_at_ms,version,created_at_ms,updated_at_ms,
+                 important,urgent,size,difficulty,repeat_rule,daily_done_date,daily_skipped_date)
              VALUES (:id,:list,:parent,:source,:external,:ref,:title,:notes,:date,:due,:event,:goal,:tracked,:status,
-                 :priority,:completed,:version,:created,:updated)
+                 :priority,:completed,:version,:created,:updated,
+                 :important,:urgent,:size,:difficulty,:repeat_rule,:daily_done_date,:daily_skipped_date)
              ON CONFLICT(id) DO UPDATE SET list_slug=excluded.list_slug,parent_id=excluded.parent_id,
                  title=excluded.title,notes=excluded.notes,due_date=excluded.due_date,due_at_ms=excluded.due_at_ms,
                  scheduled_event_id=excluded.scheduled_event_id,goal_id=excluded.goal_id,tracked_item_id=excluded.tracked_item_id,
                  status=excluded.status,priority=excluded.priority,
-                 completed_at_ms=excluded.completed_at_ms,version=excluded.version,updated_at_ms=excluded.updated_at_ms"
+                 completed_at_ms=excluded.completed_at_ms,version=excluded.version,updated_at_ms=excluded.updated_at_ms,
+                 important=excluded.important,urgent=excluded.urgent,size=excluded.size,difficulty=excluded.difficulty,
+                 repeat_rule=excluded.repeat_rule,daily_done_date=excluded.daily_done_date,daily_skipped_date=excluded.daily_skipped_date"
         )?.execute(named_params! {
             ":id": self.id, ":list": f.list_slug, ":parent": f.parent_id, ":source": self.source,
             ":external": self.external_id, ":ref": self.source_ref, ":title": f.title, ":notes": f.notes,
@@ -237,6 +336,8 @@ impl Todo {
             ":goal": f.goal_id, ":tracked": f.tracked_item_id, ":status": self.status,
             ":priority": f.priority, ":completed": self.completed_at_ms, ":version": self.version,
             ":created": self.created_at_ms, ":updated": self.updated_at_ms,
+            ":important": f.important, ":urgent": f.urgent, ":size": f.size, ":difficulty": f.difficulty,
+            ":repeat_rule": f.repeat_rule, ":daily_done_date": f.daily_done_date, ":daily_skipped_date": f.daily_skipped_date,
         })?;
         Ok(())
     }
@@ -330,6 +431,76 @@ pub fn action(db: &Db, id: &str, action: &str, request: Action, lists: &Lists) -
             _ => return Err(Error::NotFound("todo action")),
         }
         .into();
+        let updated = change(tx, old, new)?;
+        if matches!(action, "complete" | "cancel") {
+            crate::flow::close_working_for_todo_tx(tx, &updated.id, updated.updated_at_ms)?;
+        }
+        Ok(updated)
+    })
+}
+
+pub fn daily_done(
+    db: &Db,
+    id: &str,
+    request: DailyDoneRequest,
+    timezone: &str,
+) -> Result<Todo> {
+    let date = match request.date {
+        Some(raw) => time::date(&raw)?.to_string(),
+        None => time::day_of(db::now_ms(), &time::zone(timezone)?)?.to_string(),
+    };
+    db.write(|tx| {
+        let old = Todo::get(tx, id)?;
+        if let Some(v) = request.version {
+            version(v, old.version)?;
+        }
+        if old.status != "todo" || old.fields.repeat_rule.is_none() {
+            return Err(Error::conflict(
+                "daily-done requires an active repeating habit",
+            ));
+        }
+        let mut new = old.clone();
+        if request.done {
+            new.fields.daily_done_date = Some(date.clone());
+            if new.fields.daily_skipped_date.as_deref() == Some(date.as_str()) {
+                new.fields.daily_skipped_date = None;
+            }
+        } else {
+            new.fields.daily_done_date = None;
+        }
+        change(tx, old, new)
+    })
+}
+
+pub fn daily_skip(
+    db: &Db,
+    id: &str,
+    request: DailySkipRequest,
+    timezone: &str,
+) -> Result<Todo> {
+    let date = match request.date {
+        Some(raw) => time::date(&raw)?.to_string(),
+        None => time::day_of(db::now_ms(), &time::zone(timezone)?)?.to_string(),
+    };
+    db.write(|tx| {
+        let old = Todo::get(tx, id)?;
+        if let Some(v) = request.version {
+            version(v, old.version)?;
+        }
+        if old.status != "todo" || old.fields.repeat_rule.is_none() {
+            return Err(Error::conflict(
+                "daily-skip requires an active repeating habit",
+            ));
+        }
+        let mut new = old.clone();
+        if request.skip {
+            new.fields.daily_skipped_date = Some(date.clone());
+            if new.fields.daily_done_date.as_deref() == Some(date.as_str()) {
+                new.fields.daily_done_date = None;
+            }
+        } else {
+            new.fields.daily_skipped_date = None;
+        }
         change(tx, old, new)
     })
 }

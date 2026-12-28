@@ -1,0 +1,1201 @@
+/* ── Calx 3.0 Markdown Writing Sheet (Calx 2.0 Editorial Aesthetic, Scoped strictly under .calx-sheet*) ── */
+
+.calx-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px;
+  background: rgba(14, 14, 13, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+  animation: calx-sheet-fade-in 150ms var(--ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.calx-sheet {
+  /* Shared Calx 2.0 tokens with dark defaults, automatically inheriting light & custom CSS overrides */
+  --cs-paper: var(--paper, #171716);
+  --cs-page: var(--page, #1b1b19);
+  --cs-inset: var(--inset, #21201f);
+  --cs-hover: var(--hover, #252423);
+  --cs-title: var(--title, var(--ink, #e5e2d7));
+  --cs-ink: var(--ink, #d9d7cd);
+  --cs-body: var(--body, var(--ink-2, #c1bfb3));
+  --cs-muted: var(--muted, #92918b);
+  --cs-dim: var(--dim, var(--faint, #73726e));
+  --cs-border: var(--border, var(--line-strong, #343330));
+  --cs-edge: var(--edge, var(--line, #2c2c2a));
+  --cs-accent: var(--accent, #a19ec2);
+  --cs-strong: var(--strong, var(--accent-hover, #b2aed1));
+  --cs-on-accent: var(--accent-ink, #161614);
+  --cs-today: var(--today, var(--warn, #ddb685));
+  --cs-warn: var(--orange, var(--warn, #bd9976));
+  --cs-danger: var(--rose, var(--danger, #bf97a4));
+  --cs-mint: var(--mint, var(--ok, #90a89b));
+  --cs-sans: var(--sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", system-ui, sans-serif);
+  --cs-mono: var(--mono, ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(680px, 100%);
+  height: 100%;
+  border-radius: var(--r-panel, 16px);
+  background: var(--cs-paper);
+  border: 1px solid var(--cs-border);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.28);
+  color: var(--cs-ink);
+  font-family: var(--cs-sans);
+  overflow: hidden;
+  animation: calx-sheet-slide-in 210ms var(--ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@keyframes calx-sheet-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes calx-sheet-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* ── Header (Quiet Calx 2.0 Writing Chrome) ─────────────── */
+.calx-sheet__header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 22px 12px;
+  background: var(--cs-page);
+  border-bottom: 1px solid var(--cs-edge);
+}
+
+.calx-sheet__header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.calx-sheet__badge {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--cs-muted);
+}
+
+.calx-sheet__dirty-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill, 999px);
+  background: color-mix(in srgb, var(--cs-today) 14%, transparent);
+  color: var(--cs-today);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.calx-sheet__dirty-dot::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.calx-sheet__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.calx-sheet__ghost-btn,
+.calx-sheet__focus-btn,
+.calx-sheet__danger-btn,
+.calx-sheet__save-btn,
+.calx-sheet__close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-cell, 7px);
+  font-size: 12.5px;
+  font-weight: 500;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cs-body);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.calx-sheet__ghost-btn:hover:not(:disabled) {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet__ghost-btn--active {
+  background: color-mix(in srgb, var(--cs-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--cs-accent) 34%, transparent);
+  color: var(--cs-strong);
+}
+
+.calx-sheet__focus-btn {
+  background: color-mix(in srgb, var(--cs-accent) 14%, transparent);
+  color: var(--cs-strong);
+}
+
+.calx-sheet__focus-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cs-accent) 22%, transparent);
+  color: var(--cs-strong);
+}
+
+.calx-sheet__danger-btn {
+  color: var(--cs-danger);
+}
+
+.calx-sheet__danger-btn:hover:not(:disabled) {
+  background: var(--danger-soft, color-mix(in srgb, var(--cs-danger) 14%, transparent));
+}
+
+.calx-sheet__danger-btn--solid {
+  background: color-mix(in srgb, var(--cs-danger) 20%, transparent);
+  border-color: color-mix(in srgb, var(--cs-danger) 42%, transparent);
+  color: var(--cs-danger);
+}
+
+.calx-sheet__save-btn {
+  background: var(--cs-accent);
+  color: var(--cs-on-accent);
+  font-weight: 600;
+  padding: 0 12px;
+}
+
+.calx-sheet__save-btn:hover:not(:disabled) {
+  background: var(--cs-strong);
+}
+
+.calx-sheet__close-btn {
+  width: 30px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--cs-muted);
+}
+
+.calx-sheet__close-btn:hover {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+/* ── Banners (Error / Confirm) ──────────────────────────── */
+.calx-sheet__banner {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 22px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--cs-edge);
+}
+
+.calx-sheet__banner--error {
+  background: var(--danger-soft, color-mix(in srgb, var(--cs-danger) 14%, var(--cs-paper)));
+  color: var(--cs-danger);
+}
+
+.calx-sheet__banner--confirm {
+  background: color-mix(in srgb, var(--cs-today) 12%, var(--cs-paper));
+  color: var(--cs-ink);
+}
+
+.calx-sheet__banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── Writing Canvas (Generous Editorial Breathing Room) ─── */
+.calx-sheet__canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 36px 14px;
+  overflow: hidden;
+  background: var(--cs-paper);
+}
+
+/* ── Title Input & Single-Line Gliding Caret ────────────── */
+.calx-sheet__title-wrap {
+  position: relative;
+  flex: none;
+  margin-bottom: 14px;
+}
+
+.calx-sheet__title-readonly {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--cs-title);
+  word-break: break-word;
+}
+
+.calx-sheet__title-input,
+.calx-sheet__title-probe {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-family: var(--cs-sans);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.calx-sheet__title-input {
+  position: relative;
+  z-index: 2;
+  color: var(--cs-title);
+  caret-color: var(--cs-strong);
+  overflow-y: auto;
+}
+
+.calx-sheet__title-input::placeholder {
+  color: var(--cs-dim);
+  font-weight: 500;
+}
+
+.calx-sheet__title-input::selection {
+  background: color-mix(in srgb, var(--cs-accent) 26%, transparent);
+}
+
+.calx-sheet__title-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* ── Minimalist Single-Row MetaBar (Hairline Editorial Pills) ── */
+.calx-sheet__metabar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.calx-sheet__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--cs-edge);
+  background: var(--cs-page);
+  color: var(--cs-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.calx-sheet__pill:hover:not(:disabled) {
+  background: var(--cs-hover);
+  border-color: var(--cs-border);
+  color: var(--cs-ink);
+}
+
+.calx-sheet__pill--accent {
+  background: var(--accent-soft, color-mix(in srgb, var(--cs-accent) 16%, var(--cs-paper)));
+  border-color: var(--accent-rim, color-mix(in srgb, var(--cs-accent) 42%, var(--cs-border)));
+  color: var(--cs-strong);
+}
+
+.calx-sheet__pill--warn {
+  background: color-mix(in srgb, var(--cs-today) 16%, var(--cs-paper));
+  border-color: color-mix(in srgb, var(--cs-today) 42%, var(--cs-border));
+  color: var(--cs-today);
+}
+
+.calx-sheet__pill-icon {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.calx-sheet__segment {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 2px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--cs-edge);
+  background: var(--cs-page);
+}
+
+.calx-sheet__segment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: var(--r-pill, 999px);
+  border: 0;
+  background: transparent;
+  color: var(--cs-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.calx-sheet__segment-btn:hover:not(:disabled) {
+  color: var(--cs-ink);
+}
+
+.calx-sheet__segment-btn--active {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet__popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.calx-sheet__due-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--cs-edge);
+  background: var(--cs-page);
+  overflow: hidden;
+}
+
+.calx-sheet__due-chip--set {
+  background: color-mix(in srgb, var(--cs-today) 14%, var(--cs-paper));
+  border-color: color-mix(in srgb, var(--cs-today) 38%, var(--cs-border));
+}
+
+.calx-sheet__due-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--cs-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.calx-sheet__due-trigger:hover:not(:disabled) {
+  color: var(--cs-ink);
+}
+
+.calx-sheet__due-chip--set .calx-sheet__due-trigger {
+  color: var(--cs-today);
+  padding-right: 4px;
+}
+
+.calx-sheet__due-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--cs-today);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.calx-sheet__due-clear:hover {
+  background: color-mix(in srgb, var(--cs-today) 16%, transparent);
+}
+
+.calx-sheet__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  min-width: 178px;
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--cs-inset);
+  border: 1px solid var(--cs-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
+}
+
+.calx-sheet__popover--due {
+  min-width: 226px;
+  padding: 10px;
+}
+
+.calx-sheet__popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calx-sheet__popover-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--cs-body);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.calx-sheet__popover-option:hover {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet__popover-option--active {
+  background: color-mix(in srgb, var(--cs-accent) 18%, var(--cs-paper));
+  color: var(--cs-strong);
+}
+
+.calx-sheet__weekday-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--cs-edge);
+}
+
+.calx-sheet__weekday-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-edge);
+  background: var(--cs-page);
+  color: var(--cs-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.calx-sheet__weekday-btn--active {
+  background: color-mix(in srgb, var(--cs-accent) 20%, var(--cs-paper));
+  border-color: color-mix(in srgb, var(--cs-accent) 44%, var(--cs-border));
+  color: var(--cs-strong);
+  font-weight: 600;
+}
+
+.calx-sheet__due-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--cs-page);
+  border: 1px solid var(--cs-edge);
+}
+
+.calx-sheet__due-mode-btn {
+  height: 24px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--cs-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.calx-sheet__due-mode-btn--active {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet__due-input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-paper);
+  color: var(--cs-ink);
+  color-scheme: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.calx-sheet__due-quick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.calx-sheet__due-quick-btn {
+  flex: 1;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--cs-edge);
+  background: var(--cs-page);
+  color: var(--cs-body);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.calx-sheet__due-quick-btn:hover {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet__divider {
+  flex: none;
+  height: 1px;
+  margin-bottom: 16px;
+  background: var(--cs-edge);
+}
+
+/* ── Pixel-Aligned Markdown Body Stage ──────────────────── */
+.calx-sheet__body-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Shared typography geometry across textarea, mirror, and probe (MUST STAY IDENTICAL) */
+.calx-sheet__textarea,
+.calx-sheet__mirror,
+.calx-sheet__probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  padding: 4px 10px 56px 20px;
+  border: 0;
+  font-family: var(--cs-sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.78;
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.calx-sheet__textarea {
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--cs-strong);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Hide native caret ONLY while custom gliding caret is active & not dragging */
+.calx-sheet__input--custom-caret {
+  caret-color: transparent !important;
+}
+
+.calx-sheet__textarea::selection {
+  background: color-mix(in srgb, var(--cs-accent) 26%, transparent);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.calx-sheet__mirror {
+  z-index: 1;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--cs-body);
+}
+
+.calx-sheet__probe {
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.calx-sheet__probe-marker {
+  display: inline;
+  padding: 0;
+  margin: 0;
+}
+
+.calx-sheet__placeholder {
+  color: var(--cs-dim);
+}
+
+/* ── Live Inline Markdown Mirror Typography (Calx 2.0 Quiet Editorial, zero cursor drift) ── */
+.calx-sheet__md-line {
+  position: relative;
+  min-height: 1.78em;
+}
+
+.calx-sheet__md-marker {
+  color: var(--cs-dim);
+  transition: color 120ms ease;
+}
+
+.calx-sheet__md-line--active .calx-sheet__md-marker {
+  color: var(--cs-muted);
+}
+
+/* Headings in edit mirror: warm ink hierarchy without breaking textarea line metrics */
+.calx-sheet__md-line--h1,
+.calx-sheet__md-line--h2,
+.calx-sheet__md-line--h3,
+.calx-sheet__md-line--h4,
+.calx-sheet__md-line--h5,
+.calx-sheet__md-line--h6 {
+  color: var(--cs-title);
+}
+
+.calx-sheet__md-line--h1 .calx-sheet__md-heading-text,
+.calx-sheet__md-line--h2 .calx-sheet__md-heading-text,
+.calx-sheet__md-line--h3 .calx-sheet__md-heading-text {
+  text-shadow: 0.30px 0 0 currentColor, -0.14px 0 0 currentColor;
+}
+
+.calx-sheet__md-line--h1 {
+  box-shadow: inset 0 -1px 0 var(--cs-border);
+}
+
+.calx-sheet__md-line--h2 {
+  box-shadow: inset 0 -1px 0 var(--cs-edge);
+}
+
+.calx-sheet__md-line[data-heading-level]::before {
+  content: attr(data-heading-level);
+  position: absolute;
+  left: -19px;
+  top: 5px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--cs-dim);
+  pointer-events: none;
+}
+
+.calx-sheet__md-line--quote {
+  color: color-mix(in srgb, var(--cs-muted) 73%, var(--cs-body));
+}
+
+.calx-sheet__md-line--quote::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: 3px;
+  bottom: 3px;
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--cs-accent);
+}
+
+.calx-sheet__md-line--code {
+  background: var(--cs-inset);
+  box-shadow: -8px 0 0 var(--cs-inset), 8px 0 0 var(--cs-inset);
+  color: var(--cs-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.calx-sheet__md-line--code-start {
+  border-top-left-radius: 7px;
+  border-top-right-radius: 7px;
+}
+
+.calx-sheet__md-line--code-end {
+  border-bottom-left-radius: 7px;
+  border-bottom-right-radius: 7px;
+}
+
+.calx-sheet__md-line--code-fence {
+  color: var(--cs-dim);
+}
+
+.calx-sheet__md-line--hr {
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    var(--cs-border) calc(50% - 0.5px),
+    var(--cs-border) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+
+.calx-sheet__md-line--table {
+  color: var(--cs-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.calx-sheet__md-bold {
+  color: var(--cs-title);
+  text-shadow: 0.34px 0 0 currentColor, -0.15px 0 0 currentColor;
+}
+
+.calx-sheet__md-italic {
+  font-style: italic;
+  color: var(--cs-ink);
+}
+
+.calx-sheet__md-strike {
+  color: var(--cs-muted);
+  text-decoration: line-through;
+}
+
+.calx-sheet__md-code-inline {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cs-accent) 12%, transparent);
+  color: var(--cs-strong);
+}
+
+.calx-sheet__md-link {
+  color: var(--cs-strong);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--cs-accent) 55%, transparent);
+  text-underline-offset: 2px;
+}
+
+.calx-sheet__md-list-marker {
+  color: var(--cs-strong);
+}
+
+.calx-sheet__md-task-prefix {
+  color: transparent;
+}
+
+.calx-sheet__md-task-prefix--raw {
+  color: var(--cs-strong);
+}
+
+.calx-sheet__md-task-done {
+  color: var(--cs-muted);
+  text-decoration: line-through;
+}
+
+/* ── Custom Gliding Caret Ink (Calx 2.0 `deep` stroke, no flashy glow) ── */
+.calx-sheet__gliding-caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--cs-strong);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.calx-sheet__gliding-caret--title {
+  width: 2px;
+}
+
+/* ── Clickable Checkbox Overlay Layer (Calx 2.0 14x14 rounded 4px) ── */
+.calx-sheet__checkbox-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.calx-sheet__checkbox-hit {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.calx-sheet__checkbox-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--cs-muted);
+  background: var(--cs-paper);
+  color: var(--cs-paper);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 130ms ease, border-color 130ms ease, transform 120ms ease;
+}
+
+.calx-sheet__checkbox-hit:hover .calx-sheet__checkbox-box {
+  border-color: var(--cs-strong);
+  transform: scale(1.06);
+}
+
+.calx-sheet__checkbox-hit--checked .calx-sheet__checkbox-box {
+  background: var(--cs-strong);
+  border-color: var(--cs-strong);
+}
+
+/* ── Anchored Bilingual Slash Menu (Calx 2.0 Raised Inset) ── */
+.calx-sheet__slash-menu {
+  position: absolute;
+  z-index: 25;
+  max-height: 222px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--cs-inset);
+  border: 1px solid var(--cs-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.calx-sheet__slash-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cs-ink);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.calx-sheet__slash-item--selected {
+  background: color-mix(in srgb, var(--cs-accent) 17%, var(--cs-paper));
+}
+
+.calx-sheet__slash-item:hover:not(.calx-sheet__slash-item--selected) {
+  background: var(--cs-hover);
+}
+
+.calx-sheet__slash-preview {
+  flex: none;
+  width: 26px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cs-strong);
+  font-family: var(--cs-mono);
+}
+
+.calx-sheet__slash-item--meta .calx-sheet__slash-preview {
+  color: var(--cs-today);
+}
+
+.calx-sheet__slash-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calx-sheet__slash-state {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--r-pill, 999px);
+  background: color-mix(in srgb, var(--cs-accent) 18%, transparent);
+  color: var(--cs-strong);
+  font-size: 10.5px;
+}
+
+.calx-sheet__slash-alias {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--cs-muted);
+  font-family: var(--cs-mono);
+}
+
+/* ── Floating Selection Formatting Bar (Calx 2.0 `toolSurface`) ── */
+.calx-sheet__selection-bar {
+  position: absolute;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--cs-inset);
+  border: 1px solid var(--cs-border);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  animation: calx-sheet-fade-in 120ms ease;
+}
+
+.calx-sheet__selection-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cs-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.calx-sheet__selection-btn:hover {
+  background: var(--cs-hover);
+  color: var(--cs-title);
+}
+
+.calx-sheet__selection-btn--active {
+  background: color-mix(in srgb, var(--cs-accent) 20%, var(--cs-paper));
+  color: var(--cs-strong);
+}
+
+.calx-sheet__selection-btn.is-bold { font-weight: 700; }
+.calx-sheet__selection-btn.is-italic { font-style: italic; }
+.calx-sheet__selection-btn.is-strike { text-decoration: line-through; }
+.calx-sheet__selection-btn.is-mono { font-family: var(--cs-mono); font-size: 11.5px; }
+
+/* ── Full-Scale Read-Only / Live Preview Renderer ───────── */
+.calx-sheet__preview-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 6px 40px;
+}
+
+.calx-sheet__preview {
+  font-size: 16px;
+  line-height: 1.78;
+  color: var(--cs-body);
+}
+
+.calx-sheet__preview-empty {
+  padding: 16px 2px;
+  color: var(--cs-dim);
+  font-size: 14px;
+}
+
+/* Exact Calx 2.0 heading scale: 1.53 / 1.31 / 1.17 / 1.08 / 1.04 / 1.0 */
+.calx-sheet__pv-h {
+  margin: 0.65em 0 0.24em;
+  font-weight: 600;
+  line-height: 1.32;
+  color: var(--cs-title);
+}
+.calx-sheet__pv-h:first-child { margin-top: 0; }
+.calx-sheet__pv-h1 { font-size: 1.53em; }
+.calx-sheet__pv-h2 { font-size: 1.31em; }
+.calx-sheet__pv-h3 { font-size: 1.17em; }
+.calx-sheet__pv-h4 { font-size: 1.08em; }
+.calx-sheet__pv-h5 { font-size: 1.04em; }
+.calx-sheet__pv-h6 { font-size: 1em; color: var(--cs-muted); }
+
+.calx-sheet__pv-p {
+  margin: 0 0 0.42em;
+  word-break: break-word;
+}
+
+.calx-sheet__pv-gap {
+  height: 0.65em;
+}
+
+.calx-sheet__pv-quote {
+  margin: 0.35em 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--cs-accent);
+  color: color-mix(in srgb, var(--cs-muted) 73%, var(--cs-body));
+}
+
+.calx-sheet__pv-code {
+  margin: 0.55em 0;
+  padding: 11px 14px;
+  border-radius: 7px;
+  background: var(--cs-inset);
+  border: 1px solid var(--cs-edge);
+  font-family: var(--cs-mono);
+  font-size: 0.9em;
+  line-height: 1.58;
+  color: var(--cs-strong);
+  overflow-x: auto;
+}
+
+.calx-sheet__pv-inline-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cs-accent) 11%, transparent);
+  font-family: var(--cs-mono);
+  font-size: 0.9em;
+  color: var(--cs-strong);
+}
+
+.calx-sheet__pv-task,
+.calx-sheet__pv-list {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0.25em 0;
+}
+
+.calx-sheet__pv-checkbox {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-top: 6px;
+  border-radius: 4px;
+  border: 1.5px solid var(--cs-muted);
+  background: var(--cs-paper);
+  color: var(--cs-paper);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.calx-sheet__pv-checkbox--checked {
+  background: var(--cs-strong);
+  border-color: var(--cs-strong);
+}
+
+.calx-sheet__pv-task--done .calx-sheet__pv-task-text {
+  color: var(--cs-muted);
+  text-decoration: line-through;
+}
+
+.calx-sheet__pv-list-marker {
+  flex: none;
+  color: var(--cs-strong);
+  font-weight: 600;
+}
+
+.calx-sheet__pv-hr {
+  border: 0;
+  height: 1px;
+  margin: 14px 0;
+  background: var(--cs-border);
+}
+
+.calx-sheet__pv-table-row {
+  font-family: var(--cs-mono);
+  font-size: 0.92em;
+  color: var(--cs-ink);
+  white-space: pre-wrap;
+}
+
+.calx-sheet__pv-link {
+  color: var(--cs-strong);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--cs-accent) 55%, transparent);
+  text-underline-offset: 2px;
+}
+
+/* ── Quiet Footer ───────────────────────────────────────── */
+.calx-sheet__footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 24px 11px;
+  background: var(--cs-page);
+  border-top: 1px solid var(--cs-edge);
+  font-size: 11.5px;
+  color: var(--cs-dim);
+}
+
+/* ── Responsive & Reduced Motion ────────────────────────── */
+@media (max-width: 680px) {
+  .calx-sheet-backdrop {
+    padding: 0;
+  }
+  .calx-sheet {
+    width: 100%;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .calx-sheet__canvas {
+    padding: 18px 18px 12px;
+  }
+  .calx-sheet__footer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calx-sheet-backdrop,
+  .calx-sheet,
+  .calx-sheet__selection-bar {
+    animation: none;
+  }
+  .calx-sheet button,
+  .calx-sheet__md-marker,
+  .calx-sheet__checkbox-box {
+    transition: none;
+  }
+}

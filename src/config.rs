@@ -156,13 +156,15 @@ pub fn initialize_profile(
             "# Self-contained profile secrets (mode 0600).\n\
              AUMN_CAL_HUMAN_TOKEN={}\n\
              AUMN_CAL_AGENT_TOKEN={}\n\
-             AUMN_CAL_ICS_TOKEN={}\n\n\
+             AUMN_CAL_ICS_TOKEN={}\n\
+             AUMN_CAL_SHARE_TOKEN={}\n\n\
              # Cloudflare Access SaaS OIDC client credentials for browser login.\n\
              AUMN_CAL_ACCESS_CLIENT_ID=\n\
              AUMN_CAL_ACCESS_CLIENT_SECRET=\n\n\
              # Desktop OAuth client credentials from Google Cloud.\n\
              AUMN_CAL_GOOGLE_CLIENT_ID=\n\
              AUMN_CAL_GOOGLE_CLIENT_SECRET=\n",
+            gen_hex()?,
             gen_hex()?,
             gen_hex()?,
             gen_hex()?,
@@ -261,6 +263,7 @@ impl Config {
             human: lookup("AUMN_CAL_HUMAN_TOKEN"),
             agent: lookup("AUMN_CAL_AGENT_TOKEN"),
             ics: lookup("AUMN_CAL_ICS_TOKEN"),
+            share: lookup("AUMN_CAL_SHARE_TOKEN"),
         };
         config.cli_token = lookup("AUMN_CAL_TOKEN");
         config.access.client_id = lookup("AUMN_CAL_ACCESS_CLIENT_ID");

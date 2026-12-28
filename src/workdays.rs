@@ -11,7 +11,8 @@ use crate::{
     time,
 };
 use anyhow::{Context, ensure};
-use rusqlite::{Connection, params};
+use jiff::civil::Weekday;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, time::Duration};
 use tokio::task::JoinHandle;
@@ -21,6 +22,44 @@ pub struct Day {
     pub date: String,
     pub off_day: bool,
     pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DayStatus {
+    pub date: String,
+    pub is_off_day: bool,
+    /// "official_notice" when date is present in workdays table, otherwise "weekday_default".
+    pub source: &'static str,
+    pub holiday_name: Option<String>,
+}
+
+/// Resolve official workday/off-day status for a civil date (`YYYY-MM-DD`).
+pub fn day_status(conn: &Connection, date: &str) -> Result<DayStatus> {
+    let parsed = time::date(date)?;
+    let normalized = parsed.to_string();
+    let row: Option<(bool, String)> = conn
+        .prepare_cached("SELECT off_day, name FROM workdays WHERE date = ?1")?
+        .query_row([&normalized], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    if let Some((off_day, name)) = row {
+        Ok(DayStatus {
+            date: normalized,
+            is_off_day: off_day,
+            source: "official_notice",
+            holiday_name: Some(name),
+        })
+    } else {
+        Ok(DayStatus {
+            date: normalized,
+            is_off_day: matches!(parsed.weekday(), Weekday::Saturday | Weekday::Sunday),
+            source: "weekday_default",
+            holiday_name: None,
+        })
+    }
+}
+
+pub fn is_off_day(conn: &Connection, date: &str) -> Result<bool> {
+    Ok(day_status(conn, date)?.is_off_day)
 }
 
 #[derive(Deserialize)]

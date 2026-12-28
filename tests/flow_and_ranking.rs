@@ -1,0 +1,1400 @@
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header},
+};
+use calx::{
+    auth::Tokens,
+    config::{self, Config},
+    db::{self, Db},
+    flow,
+    server::{self, App},
+    time,
+    workdays::{self, Day},
+};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::time::Duration;
+use tower::ServiceExt;
+
+fn options_with_share(share: Option<&str>) -> Config {
+    Config {
+        tokens: Tokens {
+            human: Some("human-test".into()),
+            agent: Some("agent-test".into()),
+            ics: Some("feed-test".into()),
+            share: share.map(str::to_owned),
+        },
+        mcp_origins: vec!["https://cal.example.test".into()],
+        ..Config::default()
+    }
+}
+
+fn server_with_share(share: Option<&str>) -> (Db, Router) {
+    let db = Db::open(":memory:".as_ref()).unwrap();
+    let (app, worker) = App::new(db.clone(), options_with_share(share)).unwrap();
+    assert!(worker.is_none());
+    (db, server::router(app))
+}
+
+async fn send(
+    app: &Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    input: Value,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(tok) = token {
+        builder = builder.header("authorization", format!("Bearer {tok}"));
+    }
+    let body = if input.is_null() {
+        Body::empty()
+    } else {
+        builder = builder.header("content-type", "application/json");
+        Body::from(input.to_string())
+    };
+    let request = builder.body(body).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), 8 * 1024 * 1024)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, headers, bytes)
+}
+
+async fn json_at(
+    app: &Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    input: Value,
+    expected: u16,
+) -> Value {
+    let (status, _, bytes) = send(app, method, path, token, input).await;
+    assert_eq!(
+        status.as_u16(),
+        expected,
+        "{method} {path} -> {}",
+        String::from_utf8_lossy(&bytes)
+    );
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn ts_shanghai(local_iso: &str) -> i64 {
+    let zone = time::zone("Asia/Shanghai").unwrap();
+    time::parse_in(local_iso, &zone).unwrap()
+}
+
+#[tokio::test]
+async fn migration_0006_upgrades_v5_database_with_defaults_and_seeds() {
+    let temp = tempfile::tempdir().unwrap();
+    let db_path = temp.path().join("legacy_v5.db");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(include_str!("../migrations/0001_init.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0002_sync_recovery.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0003_web_sessions.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0004_goals_and_tracking.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0005_workdays.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 5).unwrap();
+        conn.execute(
+            "INSERT INTO todos(id,list_slug,source,title,notes,status,priority,version,created_at_ms,updated_at_ms)
+             VALUES ('todo_v5','inbox','manual','Legacy v5 task','keep me','todo',2,1,1000,1000)",
+            [],
+        )
+        .unwrap();
+    }
+
+    let db = Db::open(&db_path).unwrap();
+    let schema_ver: u32 = db
+        .read(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(schema_ver, 6);
+
+    let (app_state, _) = App::new(db, options_with_share(Some("share-test"))).unwrap();
+    let app = server::router(app_state);
+
+    let list = json_at(&app, "GET", "/v1/todos", Some("human-test"), Value::Null, 200).await;
+    let t = &list["todos"][0];
+    assert_eq!(t["id"], "todo_v5");
+    assert_eq!(t["important"], false);
+    assert_eq!(t["urgent"], false);
+    assert_eq!(t["size"], "short");
+    assert_eq!(t["difficulty"], "easy");
+    assert_eq!(t["repeat_rule"], Value::Null);
+    assert_eq!(t["daily_done_date"], Value::Null);
+    assert_eq!(t["daily_skipped_date"], Value::Null);
+
+    let profiles = json_at(
+        &app,
+        "GET",
+        "/v1/time-profiles",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(profiles["workday"].as_array().unwrap().len(), 3);
+    assert_eq!(profiles["off_day"].as_array().unwrap().len(), 2);
+    assert_eq!(profiles["workday"][0]["id"], "wd-deep-focus");
+    assert_eq!(profiles["off_day"][0]["id"], "off-morning");
+    assert_eq!(profiles["fallback"]["id"], "fallback-free");
+    assert_eq!(profiles["fallback"]["is_fallback"], true);
+}
+
+#[tokio::test]
+async fn attributes_validation_and_repeat_rule_canonicalization() {
+    let (_, app) = server_with_share(None);
+
+    // Valid keywords & custom unsorted/duplicate array canonicalization
+    for (raw, expected) in [
+        ("daily", "daily"),
+        ("weekdays", "weekdays"),
+        ("weekends", "weekends"),
+        ("workdays", "workdays"),
+        ("offdays", "offdays"),
+        ("[3, 1, 5, 1]", "[1,3,5]"),
+    ] {
+        let created = json_at(
+            &app,
+            "POST",
+            "/v1/todos",
+            Some("human-test"),
+            json!({
+                "title": format!("Habit {raw}"),
+                "important": true,
+                "urgent": false,
+                "size": "medium",
+                "difficulty": "hard",
+                "repeat_rule": raw,
+            }),
+            201,
+        )
+        .await;
+        assert_eq!(created["important"], true);
+        assert_eq!(created["urgent"], false);
+        assert_eq!(created["size"], "medium");
+        assert_eq!(created["difficulty"], "hard");
+        assert_eq!(created["repeat_rule"], expected);
+    }
+
+    // Invalid size, difficulty, repeat_rule, daily_done_date
+    for bad in [
+        json!({"title": "bad size", "size": "huge"}),
+        json!({"title": "bad diff", "difficulty": "medium"}),
+        json!({"title": "bad rule empty", "repeat_rule": ""}),
+        json!({"title": "bad rule keyword", "repeat_rule": "weekly"}),
+        json!({"title": "bad rule empty arr", "repeat_rule": "[]"}),
+        json!({"title": "bad rule low", "repeat_rule": "[0, 1]"}),
+        json!({"title": "bad rule high", "repeat_rule": "[1, 8]"}),
+        json!({"title": "bad rule str", "repeat_rule": "[\"1\"]"}),
+        json!({"title": "bad done date", "daily_done_date": "2026-13-40"}),
+    ] {
+        json_at(&app, "POST", "/v1/todos", Some("human-test"), bad, 400).await;
+    }
+}
+
+#[tokio::test]
+async fn due_date_escalation_computed_at_rank_time_without_mutating_urgent() {
+    let (db, app) = server_with_share(None);
+    // 2026-12-28 is a Monday; 10:00 CST is in wd-deep-focus (09:00..12:00)
+    let now = ts_shanghai("2026-12-28T10:00:00");
+
+    let overdue = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Overdue task",
+            "urgent": false,
+            "due_date": "2026-12-27"
+        }),
+        201,
+    )
+    .await;
+    let due_4h = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Due within 4h",
+            "urgent": false,
+            "due_at_ms": now + 2 * 3_600_000
+        }),
+        201,
+    )
+    .await;
+    let due_today = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Due today date-only",
+            "urgent": false,
+            "due_date": "2026-12-28"
+        }),
+        201,
+    )
+    .await;
+    let future = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Due next week",
+            "urgent": false,
+            "due_date": "2027-01-05"
+        }),
+        201,
+    )
+    .await;
+
+    let snap = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap.active_profile.id, "wd-deep-focus");
+    assert_eq!(snap.top3.len(), 3);
+    assert_eq!(snap.rest.len(), 1);
+
+    // Order: overdue (+3.0 + 1.6) > due_4h (+2.2 + 1.6) > due_today (+1.5 + 1.6) > future (0)
+    assert_eq!(snap.top3[0].todo.id, overdue["id"]);
+    assert!(snap.top3[0].is_overdue);
+    assert!(snap.top3[0].due_escalated);
+    assert!(snap.top3[0].effective_urgent);
+    assert!(!snap.top3[0].todo.fields.urgent);
+    assert_eq!(snap.top3[0].reasons[0], "已逾期");
+
+    assert_eq!(snap.top3[1].todo.id, due_4h["id"]);
+    assert!(!snap.top3[1].is_overdue);
+    assert!(snap.top3[1].due_within_24h);
+    assert!(snap.top3[1].effective_urgent);
+    assert!(!snap.top3[1].todo.fields.urgent);
+    assert_eq!(snap.top3[1].reasons[0], "24h内截止");
+
+    assert_eq!(snap.top3[2].todo.id, due_today["id"]);
+    assert!(snap.top3[2].due_within_24h);
+    assert!(snap.top3[2].effective_urgent);
+    assert!(!snap.top3[2].todo.fields.urgent);
+
+    assert_eq!(snap.rest[0].todo.id, future["id"]);
+    assert!(!snap.rest[0].due_escalated);
+    assert!(!snap.rest[0].effective_urgent);
+
+    // Verify stored urgent flag in DB was NEVER mutated
+    let fetched = json_at(
+        &app,
+        "GET",
+        &format!("/v1/todos/{}", overdue["id"].as_str().unwrap()),
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(fetched["urgent"], false);
+}
+
+#[tokio::test]
+async fn gap_suppression_fixed_event_walls_and_all_day_exclusion() {
+    let (db, app) = server_with_share(None);
+    // Monday 2026-12-28 09:30 CST (wd-deep-focus: w_important=2.2, w_size_long=1.4, w_size_short=-0.3, w_diff_hard=1.3, w_diff_easy=-0.2)
+    let now = ts_shanghai("2026-12-28T09:30:00");
+
+    // Add an all-day banner and a point reminder -> must NOT collapse gap_mins!
+    json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Conference Banner",
+            "all_day": true,
+            "start_date": "2026-12-28",
+            "end_date": "2026-12-29"
+        }),
+        201,
+    )
+    .await;
+    json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Point Deadline",
+            "event_kind": "deadline",
+            "start_at_ms": ts_shanghai("2026-12-28T09:45:00")
+        }),
+        201,
+    )
+    .await;
+
+    let long_task = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Deep long architecture",
+            "important": true,
+            "size": "long",
+            "difficulty": "hard"
+        }),
+        201,
+    )
+    .await;
+    let short_task = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Quick email reply",
+            "important": true,
+            "size": "short",
+            "difficulty": "easy"
+        }),
+        201,
+    )
+    .await;
+
+    // 1. No span wall ahead -> gap_mins = None, long+hard dominates in wd-deep-focus
+    let open_snap = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(open_snap.gap_mins, None);
+    assert_eq!(open_snap.today_events.len(), 2);
+    assert_eq!(open_snap.top3[0].todo.id, long_task["id"]);
+    assert!(open_snap.top3[0].reasons.contains(&"适合整块专注".to_string()));
+    assert!(open_snap.top3[0].reasons.contains(&"高能窗口匹配".to_string()));
+    // Fixed events must never appear in top3 or rest
+    assert!(open_snap
+        .top3
+        .iter()
+        .all(|item| item.todo.fields.title != "Conference Banner" && item.todo.fields.title != "Point Deadline"));
+
+    // 2. Add a confirmed span meeting 50 minutes from now (10:20..11:00) -> 30 <= gap < 75
+    let meeting_50 = json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Design Sync",
+            "start_at_ms": ts_shanghai("2026-12-28T10:20:00"),
+            "end_at_ms": ts_shanghai("2026-12-28T11:00:00")
+        }),
+        201,
+    )
+    .await;
+    let med_gap_snap = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(med_gap_snap.gap_mins, Some(50));
+    assert_eq!(
+        med_gap_snap.next_fixed_event.as_ref().unwrap().occurrence.event.id,
+        meeting_50["id"]
+    );
+    // Long task penalized by -1.5: 2.2 + 1.4 + 1.3 - 1.5 = 3.4
+    let long_med = med_gap_snap
+        .top3
+        .iter()
+        .find(|i| i.todo.id == long_task["id"])
+        .unwrap();
+    assert!((long_med.score - 3.4).abs() < 1e-6);
+
+    // 3. Add a confirmed span meeting 20 minutes from now (09:50..10:15) -> gap < 30
+    json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Standup",
+            "start_at_ms": ts_shanghai("2026-12-28T09:50:00"),
+            "end_at_ms": ts_shanghai("2026-12-28T10:15:00")
+        }),
+        201,
+    )
+    .await;
+    let tight_snap = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(tight_snap.gap_mins, Some(20));
+    // Short: 2.2 - 0.3 - 0.2 + 1.2 = 2.9; Long: 2.2 + 1.4 + 1.3 - 4.0 = 0.9
+    assert_eq!(tight_snap.top3[0].todo.id, short_task["id"]);
+    assert!((tight_snap.top3[0].score - 2.9).abs() < 1e-6);
+    assert!(tight_snap.top3[0].reasons.contains(&"空档正好".to_string()));
+    assert_eq!(tight_snap.top3[1].todo.id, long_task["id"]);
+    assert!((tight_snap.top3[1].score - 0.9).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn deterministic_tie_breaker_order() {
+    let (db, app) = server_with_share(None);
+    // Set a neutral TimeProfile where all weights are 0 so we can test pure tie-breakers!
+    // Monday 2026-12-28 10:00 CST
+    let now = ts_shanghai("2026-12-28T10:00:00");
+    json_at(
+        &app,
+        "PUT",
+        "/v1/time-profiles",
+        Some("human-test"),
+        json!({
+            "day_type": "workday",
+            "profiles": [{
+                "id": "neutral",
+                "name": "中性测试",
+                "start_min": 0,
+                "end_min": 1440,
+                "w_important": 0.0,
+                "w_urgent": 0.0,
+                "w_size_short": 0.0,
+                "w_size_medium": 0.0,
+                "w_size_long": 0.0,
+                "w_diff_easy": 0.0,
+                "w_diff_hard": 0.0
+            }]
+        }),
+        200,
+    )
+    .await;
+
+    // 1. Two tasks with identical score = 0.0, both no due, not habits -> oldest created_at_ms wins
+    let older = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Older one-off"}),
+        201,
+    )
+    .await;
+    let newer = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Newer one-off"}),
+        201,
+    )
+    .await;
+
+    // 2. Future due beats no due at equal score (both score = 0.0)
+    let future_later = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Future later", "due_date": "2027-01-10"}),
+        201,
+    )
+    .await;
+    let future_sooner = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Future sooner", "due_date": "2027-01-03"}),
+        201,
+    )
+    .await;
+
+    let snap = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    let ordered_ids: Vec<&str> = snap
+        .top3
+        .iter()
+        .chain(snap.rest.iter())
+        .map(|r| r.todo.id.as_str())
+        .collect();
+    assert_eq!(
+        ordered_ids,
+        vec![
+            future_sooner["id"].as_str().unwrap(),
+            future_later["id"].as_str().unwrap(),
+            older["id"].as_str().unwrap(),
+            newer["id"].as_str().unwrap(),
+        ]
+    );
+
+    // 3. Test tie-breaker between unstarted today's habit vs one-off at IDENTICAL score:
+    // Give w_important = 0.4 so an important one-off has raw_score = 0.4,
+    // matching an unimportant unstarted habit's habit_bonus = 0.4!
+    json_at(
+        &app,
+        "PUT",
+        "/v1/time-profiles",
+        Some("human-test"),
+        json!({
+            "day_type": "workday",
+            "profiles": [{
+                "id": "tie-habit",
+                "name": "习惯同分测试",
+                "start_min": 0,
+                "end_min": 1440,
+                "w_important": 0.4,
+                "w_urgent": 0.0,
+                "w_size_short": 0.0,
+                "w_size_medium": 0.0,
+                "w_size_long": 0.0,
+                "w_diff_easy": 0.0,
+                "w_diff_hard": 0.0
+            }]
+        }),
+        200,
+    )
+    .await;
+
+    let imp_oneoff = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Important one-off", "important": true}),
+        201,
+    )
+    .await;
+    let habit = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Daily reading", "repeat_rule": "daily"}),
+        201,
+    )
+    .await;
+
+    let snap2 = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert!((snap2.top3[0].score - 0.4).abs() < 1e-6);
+    assert!((snap2.top3[1].score - 0.4).abs() < 1e-6);
+    // Unstarted today's habit beats one-off created earlier at equal score and equal due_tier
+    assert_eq!(snap2.top3[0].todo.id, habit["id"]);
+    assert_eq!(snap2.top3[1].todo.id, imp_oneoff["id"]);
+}
+
+#[tokio::test]
+async fn habits_daily_done_daily_skip_and_focus_session_interactions() {
+    let (db, app) = server_with_share(None);
+
+    let oneoff = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "One-off deliverable"}),
+        201,
+    )
+    .await;
+    let habit = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Daily guitar", "repeat_rule": "daily"}),
+        201,
+    )
+    .await;
+    let weekend_habit = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Weekend hike", "repeat_rule": "weekends"}),
+        201,
+    )
+    .await;
+
+    // One-off rejects daily-done and daily-skip with 409 Conflict
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-done", oneoff["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({}),
+        409,
+    )
+    .await;
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", oneoff["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({}),
+        409,
+    )
+    .await;
+
+    // Start working on the repeating habit
+    let started_habit = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": habit["id"]}),
+        200,
+    )
+    .await;
+    assert_eq!(started_habit["session"]["kind"], "working");
+    assert_eq!(started_habit["session"]["todo_id"], habit["id"]);
+    assert_eq!(started_habit["session"]["label"], "Daily guitar");
+    assert_eq!(started_habit["closed_session"], Value::Null);
+
+    // Mark habit daily-done for 2026-12-28 (Monday) -> stays status='todo' AND does NOT close active working session!
+    let done_habit = json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-done", habit["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1, "done": true, "date": "2026-12-28"}),
+        200,
+    )
+    .await;
+    assert_eq!(done_habit["status"], "todo");
+    assert_eq!(done_habit["daily_done_date"], "2026-12-28");
+    assert_eq!(done_habit["version"], 2);
+
+    // Verify active working session is still open and references habit!
+    let mon_now = ts_shanghai("2026-12-28T10:00:00");
+    let snap = flow::snapshot_at(&db, mon_now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(
+        snap.current_session.as_ref().unwrap().id,
+        started_habit["session"]["id"].as_str().unwrap()
+    );
+    assert_eq!(snap.completed_today.len(), 1);
+    assert_eq!(snap.completed_today[0].id, habit["id"]);
+    // Weekend habit is omitted on Monday
+    assert!(snap
+        .top3
+        .iter()
+        .chain(snap.rest.iter())
+        .all(|r| r.todo.id != weekend_habit["id"]));
+
+    // Habit marked daily-done is STILL startable for another count-up FocusSession
+    let restarted = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": habit["id"]}),
+        200,
+    )
+    .await;
+    assert_eq!(restarted["session"]["kind"], "working");
+    assert_eq!(restarted["session"]["todo_id"], habit["id"]);
+    assert_eq!(restarted["closed_session"]["id"], started_habit["session"]["id"]);
+
+    // Switch to daily-skip -> clears daily_done_date for that date
+    let skipped = json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", habit["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 2, "skip": true, "date": "2026-12-28"}),
+        200,
+    )
+    .await;
+    assert_eq!(skipped["daily_done_date"], Value::Null);
+    assert_eq!(skipped["daily_skipped_date"], "2026-12-28");
+    let snap_skip = flow::snapshot_at(&db, mon_now, None, "Asia/Shanghai", false).unwrap();
+    assert!(snap_skip.completed_today.is_empty());
+    assert_eq!(snap_skip.skipped_today.len(), 1);
+    assert_eq!(snap_skip.skipped_today[0].id, habit["id"]);
+
+    // Now start working on the one-off task, then complete it -> auto-closes working and opens free!
+    let cursor_before = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let started_oneoff = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": oneoff["id"]}),
+        200,
+    )
+    .await;
+    assert!(db.read(|c| Ok(db::cursor(c)?)).unwrap() > cursor_before);
+
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/complete", oneoff["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+
+    let after_complete = json_at(
+        &app,
+        "GET",
+        "/v1/flow",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(after_complete["current_session"]["kind"], "free");
+    assert_eq!(after_complete["current_session"]["todo_id"], Value::Null);
+    assert_ne!(
+        after_complete["current_session"]["id"],
+        started_oneoff["session"]["id"]
+    );
+
+    // Rest transition & bounds validation
+    json_at(
+        &app,
+        "POST",
+        "/v1/flow/rest",
+        Some("human-test"),
+        json!({"duration_secs": 30}),
+        400,
+    )
+    .await;
+    let resting = json_at(
+        &app,
+        "POST",
+        "/v1/flow/rest",
+        Some("human-test"),
+        json!({"duration_secs": 300}),
+        200,
+    )
+    .await;
+    assert_eq!(resting["session"]["kind"], "resting");
+    assert_eq!(resting["session"]["rest_target_secs"], 300);
+    assert_eq!(resting["session"]["remaining_secs"], 300);
+    assert_eq!(resting["session"]["overtime_secs"], 0);
+
+    // Verify overtime calculation at +420s
+    let rest_start = resting["session"]["started_at_ms"].as_i64().unwrap();
+    let overtime_snap =
+        flow::snapshot_at(&db, rest_start + 420_000, None, "Asia/Shanghai", false).unwrap();
+    let rs = overtime_snap.current_session.unwrap();
+    assert_eq!(rs.elapsed_secs, 420);
+    assert_eq!(rs.remaining_secs, Some(0));
+    assert_eq!(rs.overtime_secs, Some(120));
+
+    // Free transition + /v1/sync includes focus_sessions and time_profiles
+    let freed = json_at(
+        &app,
+        "POST",
+        "/v1/flow/free",
+        Some("human-test"),
+        json!({}),
+        200,
+    )
+    .await;
+    assert_eq!(freed["session"]["kind"], "free");
+
+    // Verify single-open-row invariant in DB
+    let open_count: i64 = db
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM focus_sessions WHERE ended_at_ms IS NULL",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(open_count, 1);
+
+    let sync_changes = json_at(
+        &app,
+        "GET",
+        "/v1/sync?updated_since_ms=0",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(sync_changes["focus_sessions"].as_array().unwrap().len() >= 4);
+    assert!(sync_changes["time_profiles"].as_array().unwrap().is_empty()); // seeds have updated_at_ms=0
+}
+
+#[tokio::test]
+async fn time_profiles_workday_switching_fallback_overlap_and_soft_nudge() {
+    let (db, app) = server_with_share(None);
+
+    // Mark 2026-12-28 (Monday) as an official holiday, and 2026-12-26 (Saturday) as make-up workday
+    workdays::replace(
+        &db,
+        2026,
+        &[
+            Day {
+                date: "2026-12-26".into(),
+                off_day: false,
+                name: "调休上班".into(),
+            },
+            Day {
+                date: "2026-12-28".into(),
+                off_day: true,
+                name: "元旦调休".into(),
+            },
+        ],
+    )
+    .unwrap();
+
+    // 1. Official holiday Monday at 10:30 CST -> off-morning (600..750)
+    let holiday_snap = flow::snapshot_at(
+        &db,
+        ts_shanghai("2026-12-28T10:30:00"),
+        None,
+        "Asia/Shanghai",
+        false,
+    )
+    .unwrap();
+    assert!(holiday_snap.day_status.is_off_day);
+    assert_eq!(holiday_snap.day_status.source, "official_notice");
+    assert_eq!(
+        holiday_snap.day_status.holiday_name.as_deref(),
+        Some("元旦调休")
+    );
+    assert_eq!(holiday_snap.active_profile.id, "off-morning");
+    assert!(!holiday_snap.active_profile.is_fallback);
+
+    // 2. Make-up workday Saturday at 09:30 CST -> wd-deep-focus (540..720)
+    let makeup_snap = flow::snapshot_at(
+        &db,
+        ts_shanghai("2026-12-26T09:30:00"),
+        None,
+        "Asia/Shanghai",
+        false,
+    )
+    .unwrap();
+    assert!(!makeup_snap.day_status.is_off_day);
+    assert_eq!(makeup_snap.day_status.source, "official_notice");
+    assert_eq!(makeup_snap.active_profile.id, "wd-deep-focus");
+
+    // 3. Regular Tuesday at 13:00 CST (780 min, gap between 720 and 840) -> fallback-free
+    let fallback_snap = flow::snapshot_at(
+        &db,
+        ts_shanghai("2026-12-29T13:00:00"),
+        None,
+        "Asia/Shanghai",
+        false,
+    )
+    .unwrap();
+    assert_eq!(fallback_snap.day_status.source, "weekday_default");
+    assert!(!fallback_snap.day_status.is_off_day);
+    assert_eq!(fallback_snap.active_profile.id, "fallback-free");
+    assert!(fallback_snap.active_profile.is_fallback);
+    assert_eq!(fallback_snap.active_profile.start_min, 720);
+    assert_eq!(fallback_snap.active_profile.end_min, 840);
+    assert_eq!(
+        fallback_snap.soft_nudge.next_window.as_ref().unwrap().id,
+        "wd-core-exec"
+    );
+    assert_eq!(
+        fallback_snap
+            .soft_nudge
+            .next_window
+            .as_ref()
+            .unwrap()
+            .starts_in_mins,
+        60
+    );
+
+    // 4. Non-interrupting soft_nudge: insert an open working session started at 09:30 (wd-deep-focus),
+    // evaluate snapshot at 14:30 (wd-core-exec) -> session remains open, soft_nudge fires!
+    let started = ts_shanghai("2026-12-29T09:30:00");
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO focus_sessions(id,kind,label,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES ('sess-soft','working','Deep coding',?1,NULL,?1,?1)",
+            [started],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let crossed = flow::snapshot_at(
+        &db,
+        ts_shanghai("2026-12-29T14:30:00"),
+        None,
+        "Asia/Shanghai",
+        false,
+    )
+    .unwrap();
+    assert_eq!(crossed.current_session.as_ref().unwrap().id, "sess-soft");
+    assert_eq!(crossed.current_session.as_ref().unwrap().ended_at_ms, None);
+    assert!(crossed.soft_nudge.window_changed_since_session_start);
+    assert_eq!(
+        crossed.soft_nudge.previous_profile_name.as_deref(),
+        Some("深度专注")
+    );
+    assert_eq!(crossed.soft_nudge.current_profile_name, "核心推进");
+    assert!(crossed
+        .soft_nudge
+        .message
+        .as_deref()
+        .unwrap()
+        .contains("核心推进"));
+
+    // 5. PUT /v1/time-profiles rejects overlapping windows & out-of-range weights
+    json_at(
+        &app,
+        "PUT",
+        "/v1/time-profiles",
+        Some("human-test"),
+        json!({
+            "day_type": "workday",
+            "profiles": [
+                {
+                    "name": "A", "start_min": 540, "end_min": 720,
+                    "w_important": 1.0, "w_urgent": 1.0,
+                    "w_size_short": 0.0, "w_size_medium": 0.0, "w_size_long": 0.0,
+                    "w_diff_easy": 0.0, "w_diff_hard": 0.0
+                },
+                {
+                    "name": "B", "start_min": 700, "end_min": 840,
+                    "w_important": 1.0, "w_urgent": 1.0,
+                    "w_size_short": 0.0, "w_size_medium": 0.0, "w_size_long": 0.0,
+                    "w_diff_easy": 0.0, "w_diff_hard": 0.0
+                }
+            ]
+        }),
+        400,
+    )
+    .await;
+
+    // Valid non-overlapping update succeeds and appears in /v1/sync
+    let updated = json_at(
+        &app,
+        "PUT",
+        "/v1/time-profiles",
+        Some("human-test"),
+        json!({
+            "day_type": "off_day",
+            "profiles": [
+                {
+                    "name": "周末清晨", "start_min": 540, "end_min": 720,
+                    "w_important": 2.0, "w_urgent": 1.0,
+                    "w_size_short": 0.2, "w_size_medium": 0.5, "w_size_long": 1.2,
+                    "w_diff_easy": 0.0, "w_diff_hard": 0.9
+                }
+            ]
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(updated["off_day"].as_array().unwrap().len(), 1);
+    assert_eq!(updated["off_day"][0]["name"], "周末清晨");
+
+    let sync_changes = json_at(
+        &app,
+        "GET",
+        "/v1/sync?updated_since_ms=0",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(sync_changes["time_profiles"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn public_share_readonly_sanitization_security_and_sse() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg_path = temp.path().join("cal.toml");
+    let init = config::initialize_profile(
+        &cfg_path,
+        "127.0.0.1:18099".parse().unwrap(),
+        "Asia/Shanghai",
+    )
+    .unwrap();
+    let secrets = config::read_secrets_env(&init.secrets_path).unwrap();
+    assert_eq!(secrets.get("AUMN_CAL_SHARE_TOKEN").unwrap().len(), 64);
+
+    let (db, app) = server_with_share(Some("share-secret-token"));
+
+    // Seed private todo, tentative proposal, and event with private description
+    let today = time::day_of(db::now_ms(), &time::zone("Asia/Shanghai").unwrap())
+        .unwrap()
+        .to_string();
+    let day_start = time::midnight(time::date(&today).unwrap(), &time::zone("Asia/Shanghai").unwrap()).unwrap();
+    json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Public title visible",
+            "notes": "TOP SECRET PRIVATE NOTES",
+            "source_ref": "mail://private",
+            "external_id": "ext-secret-1",
+            "important": true
+        }),
+        201,
+    )
+    .await;
+    json_at(
+        &app,
+        "POST",
+        "/v1/todos/proposals",
+        Some("agent-test"),
+        json!({"title": "Unconfirmed agent proposal"}),
+        201,
+    )
+    .await;
+    json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Sync Meeting",
+            "description": "CONFIDENTIAL MEETING LINK",
+            "source_ref": "gcal://secret",
+            "external_id": "ev-ext-1",
+            "start_at_ms": day_start + 10 * 3_600_000,
+            "end_at_ms": day_start + 11 * 3_600_000
+        }),
+        201,
+    )
+    .await;
+
+    // 1. GET /v1/share-link: human succeeds, agent forbidden
+    let link = json_at(
+        &app,
+        "GET",
+        "/v1/share-link",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(link["enabled"], true);
+    assert_eq!(link["path"], "/s/share-secret-token");
+    json_at(
+        &app,
+        "GET",
+        "/v1/share-link",
+        Some("agent-test"),
+        Value::Null,
+        403,
+    )
+    .await;
+
+    // 2. Share token rejected as Bearer on /v1/* and /mcp with 403
+    json_at(
+        &app,
+        "GET",
+        "/v1/flow",
+        Some("share-secret-token"),
+        Value::Null,
+        403,
+    )
+    .await;
+    json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("share-secret-token"),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
+        403,
+    )
+    .await;
+
+    // 3. GET /s/{token} returns SPA HTML with no-store & no-referrer; invalid token -> 404
+    let (status, headers, body) = send(&app, "GET", "/s/share-secret-token", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    assert_eq!(
+        headers.get(header::REFERRER_POLICY).and_then(|v| v.to_str().ok()),
+        Some("no-referrer")
+    );
+    assert!(String::from_utf8_lossy(&body).contains("<!doctype html>") || String::from_utf8_lossy(&body).contains("<html"));
+
+    let (bad_status, _, _) = send(&app, "GET", "/s/wrong-token", None, Value::Null).await;
+    assert_eq!(bad_status, StatusCode::NOT_FOUND);
+
+    // 4. GET /v1/public/{token}/flow returns sanitized read-only snapshot; invalid -> 404
+    let pub_flow = json_at(
+        &app,
+        "GET",
+        "/v1/public/share-secret-token/flow",
+        None,
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(pub_flow["read_only"], true);
+    assert!(pub_flow.get("share_enabled").is_none());
+    assert!(pub_flow["pending_proposals"]["events"].as_array().unwrap().is_empty());
+    assert!(pub_flow["pending_proposals"]["todos"].as_array().unwrap().is_empty());
+    let pub_todo = &pub_flow["top3"][0]["todo"];
+    assert_eq!(pub_todo["title"], "Public title visible");
+    assert_eq!(pub_todo["notes"], "");
+    assert_eq!(pub_todo["source_ref"], Value::Null);
+    assert_eq!(pub_todo["external_id"], Value::Null);
+    let pub_ev = &pub_flow["today_events"][0];
+    assert_eq!(pub_ev["title"], "Sync Meeting");
+    assert_eq!(pub_ev["description"], "");
+    assert_eq!(pub_ev["source_ref"], Value::Null);
+    assert_eq!(pub_ev["external_id"], Value::Null);
+
+    json_at(
+        &app,
+        "GET",
+        "/v1/public/wrong-token/flow",
+        None,
+        Value::Null,
+        404,
+    )
+    .await;
+
+    // 5. Write methods on public routes strictly rejected (405 Method Not Allowed)
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let (st1, _, _) = send(&app, method, "/s/share-secret-token", None, json!({})).await;
+        assert_eq!(st1, StatusCode::METHOD_NOT_ALLOWED);
+        let (st2, _, _) = send(
+            &app,
+            method,
+            "/v1/public/share-secret-token/flow",
+            None,
+            json!({}),
+        )
+        .await;
+        assert_eq!(st2, StatusCode::METHOD_NOT_ALLOWED);
+        let (st3, _, _) = send(
+            &app,
+            method,
+            "/v1/public/share-secret-token/stream",
+            None,
+            json!({}),
+        )
+        .await;
+        assert_eq!(st3, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    // 6. GET /v1/public/{token}/stream emits `event: change` when flow mutates
+    let cursor0 = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let req = Request::builder()
+        .method("GET")
+        .uri(format!(
+            "/v1/public/share-secret-token/stream?updated_since_ms={cursor0}"
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let mut stream_body = resp.into_body();
+
+    // Trigger a flow write to advance change_clock and wake SSE
+    json_at(
+        &app,
+        "POST",
+        "/v1/flow/free",
+        Some("human-test"),
+        json!({"label": "Break"}),
+        200,
+    )
+    .await;
+
+    let frame = tokio::time::timeout(Duration::from_secs(2), stream_body.frame())
+        .await
+        .expect("public SSE frame timeout")
+        .expect("stream ended")
+        .expect("frame error");
+    let text = String::from_utf8_lossy(frame.data_ref().unwrap());
+    assert!(text.contains("event: change"), "unexpected SSE frame: {text}");
+    assert!(text.contains("cursor_ms"), "unexpected SSE frame: {text}");
+
+    // 7. When share token is unset, public routes return 404 and share-link reports disabled
+    let (_, no_share_app) = server_with_share(None);
+    let disabled_link = json_at(
+        &no_share_app,
+        "GET",
+        "/v1/share-link",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(disabled_link["enabled"], false);
+    assert_eq!(disabled_link["path"], Value::Null);
+    let (st, _, _) = send(&no_share_app, "GET", "/s/anything", None, Value::Null).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn mcp_flow_habits_and_time_profiles_tools() {
+    let (_, app) = server_with_share(Some("share-tok"));
+
+    async fn call_mcp(app: &Router, name: &str, arguments: Value) -> Value {
+        let resp = json_at(
+            app,
+            "POST",
+            "/mcp",
+            Some("agent-test"),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}
+            }),
+            200,
+        )
+        .await;
+        assert_eq!(
+            resp["result"]["isError"], false,
+            "MCP {name} failed: {resp}"
+        );
+        resp["result"]["structuredContent"].clone()
+    }
+
+    // 1. tools/list advertises the 4 new tools
+    let list = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        200,
+    )
+    .await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for expected in ["flow", "flow_switch", "time_profiles", "set_time_profiles"] {
+        assert!(names.contains(&expected), "missing MCP tool {expected}");
+    }
+
+    // 2. add_todo & propose_todo with 4 attributes and repeat_rule
+    let habit = call_mcp(
+        &app,
+        "add_todo",
+        json!({
+            "title": "MCP daily habit",
+            "important": true,
+            "urgent": false,
+            "size": "short",
+            "difficulty": "easy",
+            "repeat_rule": "[5,1,3]"
+        }),
+    )
+    .await;
+    assert_eq!(habit["important"], true);
+    assert_eq!(habit["repeat_rule"], "[1,3,5]");
+
+    let proposed = call_mcp(
+        &app,
+        "propose_todo",
+        json!({
+            "title": "MCP proposed task",
+            "important": true,
+            "urgent": true,
+            "size": "long",
+            "difficulty": "hard"
+        }),
+    )
+    .await;
+    assert_eq!(proposed["status"], "tentative");
+    assert_eq!(proposed["size"], "long");
+    assert_eq!(proposed["difficulty"], "hard");
+
+    // 3. todo_action edit + daily_done + daily_skip
+    let edited = call_mcp(
+        &app,
+        "todo_action",
+        json!({
+            "id": habit["id"],
+            "version": 1,
+            "action": "edit",
+            "patch": {"repeat_rule": "daily", "difficulty": "hard"}
+        }),
+    )
+    .await;
+    assert_eq!(edited["repeat_rule"], "daily");
+    assert_eq!(edited["difficulty"], "hard");
+    assert_eq!(edited["version"], 2);
+
+    let done = call_mcp(
+        &app,
+        "todo_action",
+        json!({
+            "id": habit["id"],
+            "version": 2,
+            "action": "daily_done",
+            "done": true,
+            "date": "2026-12-28"
+        }),
+    )
+    .await;
+    assert_eq!(done["daily_done_date"], "2026-12-28");
+
+    let skipped = call_mcp(
+        &app,
+        "todo_action",
+        json!({
+            "id": habit["id"],
+            "action": "daily_skip",
+            "skip": true,
+            "date": "2026-12-28"
+        }),
+    )
+    .await;
+    assert_eq!(skipped["daily_skipped_date"], "2026-12-28");
+    assert_eq!(skipped["daily_done_date"], Value::Null);
+
+    // 4. flow_switch working -> resting -> free, and flow snapshot
+    let sw_work = call_mcp(
+        &app,
+        "flow_switch",
+        json!({"mode": "working", "todo_id": habit["id"]}),
+    )
+    .await;
+    assert_eq!(sw_work["session"]["kind"], "working");
+    assert_eq!(sw_work["session"]["todo_id"], habit["id"]);
+
+    let sw_rest = call_mcp(
+        &app,
+        "flow_switch",
+        json!({"mode": "resting", "duration_secs": 600, "label": "Tea break"}),
+    )
+    .await;
+    assert_eq!(sw_rest["session"]["kind"], "resting");
+    assert_eq!(sw_rest["session"]["rest_target_secs"], 600);
+    assert_eq!(sw_rest["closed_session"]["id"], sw_work["session"]["id"]);
+
+    let flow_snap = call_mcp(&app, "flow", json!({})).await;
+    assert_eq!(flow_snap["current_session"]["id"], sw_rest["session"]["id"]);
+    assert_eq!(flow_snap["pending_proposals"]["todos"].as_array().unwrap().len(), 1);
+
+    let sw_free = call_mcp(&app, "flow_switch", json!({"mode": "free"})).await;
+    assert_eq!(sw_free["session"]["kind"], "free");
+
+    // 5. time_profiles & set_time_profiles
+    let tp = call_mcp(&app, "time_profiles", json!({})).await;
+    assert_eq!(tp["workday"].as_array().unwrap().len(), 3);
+
+    let tp_set = call_mcp(
+        &app,
+        "set_time_profiles",
+        json!({
+            "day_type": "workday",
+            "profiles": [{
+                "name": "自定义窗口",
+                "start_min": 600,
+                "end_min": 900,
+                "w_important": 2.5,
+                "w_urgent": 1.5,
+                "w_size_short": 0.0,
+                "w_size_medium": 0.5,
+                "w_size_long": 1.0,
+                "w_diff_easy": 0.0,
+                "w_diff_hard": 1.0
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(tp_set["workday"].as_array().unwrap().len(), 1);
+    assert_eq!(tp_set["workday"][0]["name"], "自定义窗口");
+}

@@ -23,6 +23,7 @@ fn options() -> Config {
             human: Some("human-test".into()),
             agent: Some("agent-test".into()),
             ics: Some("feed-test".into()),
+            share: None,
         },
         mcp_origins: vec!["https://cal.example.test".into()],
         ..Config::default()

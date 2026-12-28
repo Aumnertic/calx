@@ -363,6 +363,7 @@ async fn service(google: Google, db: Db) -> Service {
             human: Some("human-test".into()),
             agent: Some("agent-test".into()),
             ics: Some("feed-test".into()),
+            share: None,
         },
         ..Config::default()
     };

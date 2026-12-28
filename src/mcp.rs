@@ -3,9 +3,10 @@ use crate::{
     db,
     error::{Error, Result},
     events::{self, Action, Edit, EventQuery},
+    flow::{self, FreeFlowRequest, PutTimeProfilesRequest, RestFlowRequest, StartFlowRequest},
     goals::{self, GoalAction},
     server::App,
-    todos,
+    todos::{self, DailyDoneRequest, DailySkipRequest},
     tracking::{self, DetailQuery, NewTrackedUpdate, TrackingAction},
     views,
 };
@@ -154,7 +155,23 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "todo_action",
-        "Apply a version-checked edit, confirm, complete, reopen, cancel, or dismiss to a todo.",
+        "Apply a version-checked edit, confirm, complete, reopen, cancel, dismiss, daily_done, or daily_skip to a todo.",
+    ),
+    (
+        "flow",
+        "Read the current 24/7 execution flow snapshot: active FocusSession, TimeProfile window, FixedEvent gap, and ranked ActionItems.",
+    ),
+    (
+        "flow_switch",
+        "Atomically transition the 24/7 FocusSession stream into working, resting, or free mode.",
+    ),
+    (
+        "time_profiles",
+        "Read configured workday and off-day TimeProfile windows and the built-in fallback profile.",
+    ),
+    (
+        "set_time_profiles",
+        "Replace workday or off-day TimeProfile windows with non-overlapping ranges and scoring weights.",
     ),
     (
         "goals",
@@ -221,17 +238,67 @@ fn tools() -> Vec<Value> {
                   "due_at_ms":{"type":"integer"},"parent_id":{"type":"string"},"list_slug":{"type":"string"},
                   "scheduled_event_id":{"type":"string"},"goal_id":{"type":"string"},"tracked_item_id":{"type":"string"},
                   "source_ref":{"type":"string"},"external_id":{"type":"string"},
-                  "priority":{"type":"integer","minimum":0,"maximum":3}}),
+                  "priority":{"type":"integer","minimum":0,"maximum":3},
+                  "important":{"type":"boolean"},"urgent":{"type":"boolean"},
+                  "size":{"enum":["short","medium","long"]},"difficulty":{"enum":["easy","hard"]},
+                  "repeat_rule":{"type":"string"}}),
                 vec!["title"],
             ),
-            "event_action" | "todo_action" => {
-                let actions = if *name == "event_action" {
-                    vec!["edit","confirm","dismiss","cancel","restore"]
-                } else { vec!["edit","confirm","complete","reopen","cancel","dismiss"] };
-                (json!({"id":{"type":"string"},"version":{"type":"integer","minimum":1},
-                  "action":{"enum":actions},"patch":{"type":"object"},"note":{"type":"string"}}),
-                 vec!["id","version","action"])
-            }
+            "event_action" => (
+                json!({"id":{"type":"string"},"version":{"type":"integer","minimum":1},
+                  "action":{"enum":["edit","confirm","dismiss","cancel","restore"]},"patch":{"type":"object"},"note":{"type":"string"}}),
+                vec!["id","version","action"],
+            ),
+            "todo_action" => (
+                json!({"id":{"type":"string"},"version":{"type":"integer","minimum":1},
+                  "action":{"enum":["edit","confirm","complete","reopen","cancel","dismiss","daily_done","daily_skip"]},
+                  "patch":{"type":"object"},"note":{"type":"string"},
+                  "done":{"type":"boolean"},"skip":{"type":"boolean"},"date":{"type":"string","format":"date"}}),
+                vec!["id","action"],
+            ),
+            "flow" => (
+                json!({"date":{"type":"string","format":"date"}}),
+                vec![],
+            ),
+            "flow_switch" => (
+                json!({"mode":{"enum":["working","resting","free"]},
+                  "todo_id":{"type":"string"},"event_id":{"type":"string"},"label":{"type":"string"},
+                  "duration_secs":{"type":"integer","minimum":60,"maximum":7200}}),
+                vec!["mode"],
+            ),
+            "time_profiles" => (json!({}), vec![]),
+            "set_time_profiles" => (
+                json!({
+                  "day_type":{"enum":["workday","off_day"]},
+                  "profiles":{
+                    "type":"array",
+                    "items":{
+                      "type":"object",
+                      "properties":{
+                        "id":{"type":"string"},
+                        "name":{"type":"string"},
+                        "start_min":{"type":"integer","minimum":0,"maximum":1439},
+                        "end_min":{"type":"integer","minimum":1,"maximum":1440},
+                        "w_important":{"type":"number"},
+                        "w_urgent":{"type":"number"},
+                        "w_size_short":{"type":"number"},
+                        "w_size_medium":{"type":"number"},
+                        "w_size_long":{"type":"number"},
+                        "w_diff_easy":{"type":"number"},
+                        "w_diff_hard":{"type":"number"}
+                      },
+                      "required":[
+                        "name","start_min","end_min",
+                        "w_important","w_urgent",
+                        "w_size_short","w_size_medium","w_size_long",
+                        "w_diff_easy","w_diff_hard"
+                      ],
+                      "additionalProperties":false
+                    }
+                  }
+                }),
+                vec!["day_type","profiles"],
+            ),
             "goals" => (
                 json!({"status":{"type":"string"},"horizon":{"type":"string"},"category":{"type":"string"},
                   "source":{"type":"string"},"external_id":{"type":"string"}}),
@@ -301,6 +368,40 @@ struct ActionArguments {
     #[serde(flatten)]
     request: Action,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TodoActionArgs {
+    id: String,
+    action: String,
+    version: Option<i64>,
+    note: Option<String>,
+    #[serde(default)]
+    patch: serde_json::Map<String, Value>,
+    done: Option<bool>,
+    skip: Option<bool>,
+    date: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlowArgs {
+    date: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlowSwitchArgs {
+    mode: String,
+    todo_id: Option<String>,
+    event_id: Option<String>,
+    label: Option<String>,
+    duration_secs: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmptyArgs {}
 
 #[derive(Deserialize)]
 struct IdArg {
@@ -398,7 +499,7 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                     name == "propose_todo",
                     lists,
                 )?),
-                "event_action" | "todo_action" => {
+                "event_action" => {
                     let ActionArguments {
                         id,
                         action,
@@ -409,18 +510,160 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                             version: request.version,
                             fields: request.patch,
                         };
-                        if name == "event_action" {
-                            encode(events::edit(db, &id, edit, actor, zone, None)?)
-                        } else {
-                            encode(todos::edit(db, &id, edit, lists)?)
-                        }
-                    } else if name == "event_action" {
+                        encode(events::edit(db, &id, edit, actor, zone, None)?)
+                    } else {
                         encode(events::action(
                             db, &id, &action, request, actor, zone, None,
                         )?)
-                    } else {
-                        encode(todos::action(db, &id, &action, request, lists)?)
                     }
+                }
+                "todo_action" => {
+                    let TodoActionArgs {
+                        id,
+                        action,
+                        version,
+                        note,
+                        patch,
+                        done,
+                        skip,
+                        date,
+                    } = decode(args)?;
+                    match action.as_str() {
+                        "daily_done" => {
+                            if skip.is_some() || !patch.is_empty() || note.is_some() {
+                                return Err(Error::invalid(
+                                    "daily_done only accepts id, action, version, done, and date",
+                                ));
+                            }
+                            encode(todos::daily_done(
+                                db,
+                                &id,
+                                DailyDoneRequest {
+                                    version,
+                                    done: done.unwrap_or(true),
+                                    date,
+                                },
+                                zone,
+                            )?)
+                        }
+                        "daily_skip" => {
+                            if done.is_some() || !patch.is_empty() || note.is_some() {
+                                return Err(Error::invalid(
+                                    "daily_skip only accepts id, action, version, skip, and date",
+                                ));
+                            }
+                            encode(todos::daily_skip(
+                                db,
+                                &id,
+                                DailySkipRequest {
+                                    version,
+                                    skip: skip.unwrap_or(true),
+                                    date,
+                                },
+                                zone,
+                            )?)
+                        }
+                        "edit" => {
+                            if done.is_some() || skip.is_some() || date.is_some() {
+                                return Err(Error::invalid(
+                                    "done, skip, and date are only valid for daily_done/daily_skip",
+                                ));
+                            }
+                            let version =
+                                version.ok_or_else(|| Error::invalid("version is required"))?;
+                            encode(todos::edit(
+                                db,
+                                &id,
+                                Edit {
+                                    version,
+                                    fields: patch,
+                                },
+                                lists,
+                            )?)
+                        }
+                        _ => {
+                            if done.is_some() || skip.is_some() || date.is_some() {
+                                return Err(Error::invalid(
+                                    "done, skip, and date are only valid for daily_done/daily_skip",
+                                ));
+                            }
+                            let version =
+                                version.ok_or_else(|| Error::invalid("version is required"))?;
+                            encode(todos::action(
+                                db,
+                                &id,
+                                &action,
+                                Action {
+                                    version,
+                                    note,
+                                    patch,
+                                },
+                                lists,
+                            )?)
+                        }
+                    }
+                }
+                "flow" => {
+                    let FlowArgs { date } = decode(args)?;
+                    let share_enabled = app.config.tokens.share.is_some();
+                    encode(flow::snapshot(db, date.as_deref(), zone, share_enabled)?)
+                }
+                "flow_switch" => {
+                    let FlowSwitchArgs {
+                        mode,
+                        todo_id,
+                        event_id,
+                        label,
+                        duration_secs,
+                    } = decode(args)?;
+                    match mode.as_str() {
+                        "working" => {
+                            if duration_secs.is_some() {
+                                return Err(Error::invalid(
+                                    "duration_secs is only valid for resting mode",
+                                ));
+                            }
+                            encode(flow::start(
+                                db,
+                                StartFlowRequest {
+                                    todo_id,
+                                    event_id,
+                                    label,
+                                },
+                            )?)
+                        }
+                        "resting" => {
+                            if todo_id.is_some() || event_id.is_some() {
+                                return Err(Error::invalid(
+                                    "todo_id and event_id are only valid for working mode",
+                                ));
+                            }
+                            encode(flow::rest(
+                                db,
+                                RestFlowRequest {
+                                    duration_secs,
+                                    label,
+                                },
+                            )?)
+                        }
+                        "free" => {
+                            if todo_id.is_some() || event_id.is_some() || duration_secs.is_some() {
+                                return Err(Error::invalid(
+                                    "free mode only accepts label",
+                                ));
+                            }
+                            encode(flow::free(db, FreeFlowRequest { label })?)
+                        }
+                        _ => Err(Error::invalid("mode must be working, resting, or free")),
+                    }
+                }
+                "time_profiles" => {
+                    let _: EmptyArgs = decode(args)?;
+                    db.read(|conn| encode(flow::time_profiles(conn)?))
+                }
+                "set_time_profiles" => {
+                    let req: PutTimeProfilesRequest = decode(args)?;
+                    encode(flow::put_time_profiles(db, req)?)
                 }
                 "goals" => db.read(|conn| Ok(json!({"goals": goals::list(conn, &decode(args)?)?}))),
                 "get_goal" => {

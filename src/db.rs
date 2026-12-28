@@ -25,7 +25,7 @@ impl Db {
         connection.set_prepared_statement_cache_capacity(64);
         let tx = connection.unchecked_transaction()?;
         let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 5 {
+        if version > 6 {
             anyhow::bail!("unsupported cal.db schema version {version}");
         }
         if version == 0 {
@@ -46,6 +46,10 @@ impl Db {
         if version < 5 {
             tx.execute_batch(include_str!("../migrations/0005_workdays.sql"))?;
             tx.pragma_update(None, "user_version", 5)?;
+        }
+        if version < 6 {
+            tx.execute_batch(include_str!("../migrations/0006_flow_and_ranking.sql"))?;
+            tx.pragma_update(None, "user_version", 6)?;
         }
         tx.commit()?;
         let (changes, _) = watch::channel(cursor(&connection)?);

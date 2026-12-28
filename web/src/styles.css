@@ -1,55 +1,111 @@
-/* ── Liquid Glass Design System Tokens ─────────────────── */
+/* ── Calx 2.0 Quiet Editorial Theme Tokens ─────────────── */
 :root {
   color-scheme: dark;
 
-  /* Monochrome translucent hierarchy + single restrained mist-sage accent */
-  --accent: #88c9bc;
-  --accent-hover: #9bd6ca;
-  --accent-ink: #081517;
-  --accent-soft: rgba(136, 201, 188, 0.16);
-  --accent-rim: rgba(196, 236, 228, 0.48);
-  --accent-glow: rgba(136, 201, 188, 0.26);
+  /* Calx 2.0 Obsidian Warm Paper (theme_base.go dark) */
+  --paper: #171716;
+  --page: #1b1b19;
+  --inset: #21201f;
+  --hover: #252423;
 
-  --ok: #88c9bc;
-  --warn: #dcc08e;
-  --danger: #e2988a;
-  --danger-soft: rgba(226, 152, 138, 0.16);
+  --title: #e5e2d7;
+  --ink: #d9d7cd;
+  --body: #c1bfb3;
+  --ink-2: var(--body);
+  --muted: #92918b;
+  --dim: #73726e;
+  --faint: var(--dim);
 
-  --ink: rgba(255, 255, 255, 0.94);
-  --ink-2: rgba(255, 255, 255, 0.72);
-  --muted: rgba(255, 255, 255, 0.56);
-  --faint: rgba(255, 255, 255, 0.34);
+  --edge: #2c2c2a;
+  --border: #343330;
+  --line: var(--edge);
+  --line-2: color-mix(in srgb, var(--ink) 7%, transparent);
+  --line-strong: var(--border);
 
-  --line: rgba(255, 255, 255, 0.12);
-  --line-2: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.22);
+  /* Calx 2.0 Quiet Editorial Tones */
+  --accent: #a19ec2;
+  --strong: #b2aed1;
+  --accent-hover: var(--strong);
+  --accent-ink: #161614;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-rim: color-mix(in srgb, var(--strong) 44%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 24%, transparent);
 
-  /* Concentric radius scale (outer panel -> sub card -> row -> control -> cell) */
-  --r-panel: 24px;
-  --r-card: 20px;
-  --r-sub: 15px;
-  --r-row: 12px;
-  --r-control: 10px;
-  --r-cell: 8px;
+  --today: #ddb685;
+  --iris: #a19ec2;
+  --blue: #a9abb9;
+  --orange: #bd9976;
+  --mint: #90a89b;
+  --rose: #bf97a4;
+  --sky: #a19ec2;
+  --gray: #92918b;
+  --purple: #aba4bf;
+
+  --ok: var(--mint);
+  --warn: var(--orange);
+  --danger: var(--rose);
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+
+  /* Calx 2.0 Architectural Radius Scale */
+  --r-panel: 16px;
+  --r-card: 13px;
+  --r-sub: 11px;
+  --r-row: 9px;
+  --r-control: 8px;
+  --r-cell: 7px;
   --r-pill: 999px;
 
-  /* Typography — clean Apple SF / PingFang sans + tabular numerals */
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Inter", "Noto Sans SC", system-ui, sans-serif;
+  /* Typography — editorial serif wordmark + clean sans + tabular numerals */
+  --serif: Georgia, "Songti SC", "Noto Serif SC", "Times New Roman", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Inter", "Noto Sans SC", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Liquid spring & fluid optical curves */
-  --spring: cubic-bezier(0.28, 1.18, 0.38, 1);
+  --spring: cubic-bezier(0.28, 1.12, 0.38, 1);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Restrained mineral-mist category tones harmonized with morning valley light */
-[data-category] { --c: #cad8d6; }
-[data-category="meeting"] { --c: #96bcc8; }
-[data-category="class"] { --c: #88c9bc; }
-[data-category="deadline"] { --c: #dfa396; }
-[data-category="personal"] { --c: #b6bfd0; }
-[data-category="contest"] { --c: #d6c199; }
-[data-category="infra"] { --c: #95aeb5; }
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Calx 2.0 Warm Parchment (theme_base.go light) */
+  --paper: #f7f6f1;
+  --page: #f1f0e9;
+  --inset: #ebe9df;
+  --hover: #e5e3d9;
+
+  --title: #23241f;
+  --ink: #292923;
+  --body: #484a41;
+  --muted: #696b60;
+  --dim: #78796d;
+
+  --edge: #e2e0d6;
+  --border: #d5d3c7;
+  --line-2: color-mix(in srgb, var(--ink) 8%, transparent);
+
+  --accent: #696289;
+  --strong: #574e80;
+  --accent-ink: #fffefa;
+  --today: #975419;
+
+  --iris: #655e86;
+  --blue: #52647e;
+  --orange: #955223;
+  --mint: #366e60;
+  --rose: #914d60;
+  --sky: #37668b;
+  --gray: #696b60;
+  --purple: #685285;
+}
+
+/* Calx 2.0 muted category tones */
+[data-category] { --c: var(--iris); }
+[data-category="meeting"] { --c: var(--blue); }
+[data-category="class"] { --c: var(--mint); }
+[data-category="deadline"] { --c: var(--rose); }
+[data-category="personal"] { --c: var(--purple); }
+[data-category="contest"] { --c: var(--orange); }
+[data-category="infra"] { --c: var(--sky); }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; width: 100%; }
@@ -57,170 +113,90 @@ html, body, #root { height: 100%; width: 100%; }
 body {
   margin: 0;
   overflow: hidden;
-  background-color: #0b1618;
+  background-color: var(--paper);
   color: var(--ink);
-  font: 14px/1.5 var(--sans);
+  font: 14px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) transparent;
 }
 
 *::-webkit-scrollbar { width: 5px; height: 5px; }
 *::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 999px; }
-*::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 32%, transparent); border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 52%, transparent); }
 
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; padding: 0; }
 button:disabled { cursor: default; opacity: 0.45; }
-:focus-visible { outline: 1.5px solid var(--accent-rim); outline-offset: 2px; border-radius: 8px; }
-::selection { background: rgba(136, 201, 188, 0.30); color: #ffffff; }
+:focus-visible { outline: 1.5px solid var(--accent-rim); outline-offset: 2px; border-radius: 7px; }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--title); }
 svg { flex: none; }
 
-/* ── Atmospheric Full-Bleed Backdrop & Optical Scrim ───── */
-.wallpaper-stage {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  background: linear-gradient(180deg, #8b989e 0%, #203437 46%, #0a1517 100%);
-}
-
-.wallpaper-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 42%;
-  transform: scale(1.02);
-}
-
-.wallpaper-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 94% 78% at 50% 18%, rgba(8, 17, 19, 0.22) 0%, rgba(5, 12, 14, 0.56) 100%),
-    linear-gradient(180deg, rgba(9, 18, 20, 0.46) 0%, rgba(9, 18, 20, 0.20) 42%, rgba(5, 12, 14, 0.58) 100%);
-}
-
-/* ── Shared Optical Glass Specular Rim Mixin ───────────── */
+/* Disable legacy glossy glass rims in favor of Calx 2.0 quiet 1px hairlines */
 .calendar::before,
 .todos-surface::before,
 .workspace-panel::before,
 .todo-panel::before,
 .mini-month::before,
-.now-card::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(255, 255, 255, 0.09) 36%,
-    rgba(255, 255, 255, 0.025) 78%,
-    rgba(255, 255, 255, 0.11) 100%
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
-/* Pointer-tracked specular sheen on nested interactive glass tiles */
+.now-card::after,
 .now-card .now-sheen,
 .side-track-card::after,
 .side-goal-card::after,
 .board-item-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    180px circle at var(--mx, 50%) var(--my, 0%),
-    rgba(255, 255, 255, 0.12),
-    transparent 72%
-  );
-  transition: opacity 0.28s ease;
+  display: none;
 }
 
-.now-card:hover .now-sheen,
-.side-track-card:hover::after,
-.side-goal-card:hover::after,
-.board-item-card:hover::after {
-  opacity: 1;
-}
-
-/* ── Buttons (Tier 3 Optical Controls) ─────────────────── */
+/* ── Buttons (Calx 2.0 Quiet Editorial Controls) ───────── */
 .btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 0 15px;
+  min-height: 34px;
+  padding: 0 14px;
   border-radius: var(--r-control);
   font-weight: 500;
   font-size: 13px;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   text-decoration: none;
   white-space: nowrap;
   transition:
-    transform 0.28s var(--spring),
-    background 0.2s var(--ease),
-    border-color 0.2s var(--ease),
-    box-shadow 0.2s var(--ease),
-    filter 0.2s var(--ease);
+    background 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    color 0.16s var(--ease),
+    transform 0.14s var(--ease);
 }
 
-.btn:active:not(:disabled) { transform: scale(0.97); }
-.btn.sm { min-height: 32px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; }
-.btn.block { width: 100%; min-height: 42px; font-size: 14px; border-radius: 12px; }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn.sm { min-height: 30px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; }
+.btn.block { width: 100%; min-height: 40px; font-size: 14px; border-radius: 9px; }
 
 .btn.primary {
   background: var(--accent);
-  border: 1px solid rgba(225, 250, 245, 0.58);
+  border: 1px solid var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.48),
-    0 8px 22px -8px rgba(136, 201, 188, 0.42);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.56),
-    0 10px 26px -8px rgba(136, 201, 188, 0.52);
+  background: var(--strong);
+  border-color: var(--strong);
 }
 
 .btn.ghost {
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.065) 100%);
-  backdrop-filter: blur(20px) saturate(175%);
-  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  border: 1px solid var(--border);
+  background: var(--page);
   color: var(--ink);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
-    0 6px 18px -8px rgba(2, 9, 11, 0.38);
 }
 
 .btn.ghost:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.21) 0%, rgba(255, 255, 255, 0.10) 100%);
-  border-color: rgba(255, 255, 255, 0.28);
-  transform: translateY(-1px);
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--border) 75%, var(--muted));
+  color: var(--title);
 }
 
 .btn.danger-ghost {
@@ -230,32 +206,31 @@ svg { flex: none; }
 
 .btn.danger-ghost:hover:not(:disabled) {
   background: var(--danger-soft);
-  border-color: rgba(226, 152, 138, 0.28);
+  border-color: color-mix(in srgb, var(--danger) 32%, transparent);
 }
 
 .icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
   border: 1px solid transparent;
-  color: var(--ink-2);
+  color: var(--muted);
   transition:
-    transform 0.26s var(--spring),
-    background 0.18s var(--ease),
-    border-color 0.18s var(--ease),
-    color 0.18s var(--ease);
+    background 0.15s var(--ease),
+    border-color 0.15s var(--ease),
+    color 0.15s var(--ease);
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
+  background: var(--hover);
+  border-color: var(--edge);
+  color: var(--title);
 }
 
-.icon-btn:active { transform: scale(0.94); }
-.icon-btn.sm { width: 28px; height: 28px; border-radius: 8px; }
+.icon-btn:active { transform: scale(0.96); }
+.icon-btn.sm { width: 28px; height: 28px; border-radius: 7px; }
 
 /* ── App Shell ─────────────────────────────────────────── */
 .app {

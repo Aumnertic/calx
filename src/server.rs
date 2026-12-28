@@ -5,9 +5,13 @@ use crate::{
     db::{self, Db},
     error::{Error, Result},
     events::{self, Action, Edit, EventQuery, NewEvent},
+    flow::{
+        self, FreeFlowRequest, PublicFlowSnapshot, PutTimeProfilesRequest, RestFlowRequest,
+        StartFlowRequest,
+    },
     goals::{self, GoalAction, GoalQuery, NewGoal},
     ics, mcp, sync,
-    todos::{self, NewTodo, TodoQuery},
+    todos::{self, DailyDoneRequest, DailySkipRequest, NewTodo, TodoQuery},
     tracking::{
         self, DetailQuery, NewTrackedItem, NewTrackedUpdate, SyncTrackedRequest, TrackingAction,
         TrackingQuery,
@@ -78,6 +82,15 @@ pub fn router(app: App) -> Router {
         .route("/v1/agenda", get(agenda))
         .route("/v1/free-slots", get(free_slots))
         .route("/v1/reminders/due", get(reminders))
+        .route("/v1/flow", get(flow_snapshot))
+        .route("/v1/flow/start", post(flow_start))
+        .route("/v1/flow/rest", post(flow_rest))
+        .route("/v1/flow/free", post(flow_free))
+        .route(
+            "/v1/time-profiles",
+            get(get_time_profiles).put(put_time_profiles),
+        )
+        .route("/v1/share-link", get(share_link))
         .route("/v1/events", get(list_events).post(add_event))
         .route("/v1/events/proposals", post(propose_event))
         .route("/v1/events/{id}", get(event).patch(edit_event))
@@ -85,6 +98,8 @@ pub fn router(app: App) -> Router {
         .route("/v1/todos", get(list_todos).post(add_todo))
         .route("/v1/todos/proposals", post(propose_todo))
         .route("/v1/todos/{id}", get(todo).patch(edit_todo))
+        .route("/v1/todos/{id}/daily-done", post(todo_daily_done))
+        .route("/v1/todos/{id}/daily-skip", post(todo_daily_skip))
         .route("/v1/todos/{id}/{action}", post(todo_action))
         .route("/v1/goals", get(list_goals).post(add_goal))
         .route("/v1/goals/{id}", get(goal).patch(edit_goal))
@@ -122,6 +137,9 @@ pub fn router(app: App) -> Router {
         .route("/auth/logout", post(auth_logout))
         .route("/healthz", get(health))
         .route("/ics/{token}/calendar.ics", get(feed))
+        .route("/s/{token}", get(public_share_page))
+        .route("/v1/public/{token}/flow", get(public_flow))
+        .route("/v1/public/{token}/stream", get(public_stream))
         .route("/webhooks/google-cal", post(webhook))
         .fallback(|| async { Error::NotFound("endpoint") })
         .with_state(app)
@@ -205,6 +223,28 @@ where
             .await
             .map(|Json(value)| Self(value))
             .map_err(|error: JsonRejection| Error::invalid(error.body_text()))
+    }
+}
+
+pub struct OptionalInput<T>(pub T);
+
+impl<S, T> FromRequest<S> for OptionalInput<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Default,
+{
+    type Rejection = Error;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self> {
+        let bytes = Bytes::from_request(req, state)
+            .await
+            .map_err(Error::invalid)?;
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Self(T::default()));
+        }
+        serde_json::from_slice(&bytes)
+            .map(Self)
+            .map_err(Error::invalid)
     }
 }
 
@@ -443,6 +483,156 @@ async fn todo_action(
     Ok(Json(todo))
 }
 
+async fn todo_daily_done(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    OptionalInput(input): OptionalInput<DailyDoneRequest>,
+) -> Result<impl IntoResponse> {
+    let todo = app
+        .db
+        .run(move |db| todos::daily_done(db, &id, input, &app.config.timezone))
+        .await?;
+    app.sync.changed();
+    Ok(Json(todo))
+}
+
+async fn todo_daily_skip(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    OptionalInput(input): OptionalInput<DailySkipRequest>,
+) -> Result<impl IntoResponse> {
+    let todo = app
+        .db
+        .run(move |db| todos::daily_skip(db, &id, input, &app.config.timezone))
+        .await?;
+    app.sync.changed();
+    Ok(Json(todo))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlowQuery {
+    date: Option<String>,
+}
+
+async fn flow_snapshot(
+    State(app): State<App>,
+    RawQuery(raw): RawQuery,
+) -> Result<impl IntoResponse> {
+    let query: FlowQuery = query(raw)?;
+    let share_enabled = app.config.tokens.share.is_some();
+    let snapshot = app
+        .db
+        .run(move |db| {
+            flow::snapshot(
+                db,
+                query.date.as_deref(),
+                &app.config.timezone,
+                share_enabled,
+            )
+        })
+        .await?;
+    Ok(Json(snapshot))
+}
+
+async fn flow_start(
+    State(app): State<App>,
+    OptionalInput(input): OptionalInput<StartFlowRequest>,
+) -> Result<impl IntoResponse> {
+    let switched = app.db.run(move |db| flow::start(db, input)).await?;
+    Ok(Json(switched))
+}
+
+async fn flow_rest(
+    State(app): State<App>,
+    OptionalInput(input): OptionalInput<RestFlowRequest>,
+) -> Result<impl IntoResponse> {
+    let switched = app.db.run(move |db| flow::rest(db, input)).await?;
+    Ok(Json(switched))
+}
+
+async fn flow_free(
+    State(app): State<App>,
+    OptionalInput(input): OptionalInput<FreeFlowRequest>,
+) -> Result<impl IntoResponse> {
+    let switched = app.db.run(move |db| flow::free(db, input)).await?;
+    Ok(Json(switched))
+}
+
+async fn get_time_profiles(State(app): State<App>) -> Result<impl IntoResponse> {
+    let profiles = app.db.run(|db| db.read(flow::time_profiles)).await?;
+    Ok(Json(profiles))
+}
+
+async fn put_time_profiles(
+    State(app): State<App>,
+    Input(input): Input<PutTimeProfilesRequest>,
+) -> Result<impl IntoResponse> {
+    let profiles = app
+        .db
+        .run(move |db| flow::put_time_profiles(db, input))
+        .await?;
+    Ok(Json(profiles))
+}
+
+async fn share_link(
+    State(app): State<App>,
+    Extension(actor): Extension<Actor>,
+) -> Result<impl IntoResponse> {
+    actor.human()?;
+    match &app.config.tokens.share {
+        Some(token) => Ok(Json(json!({
+            "enabled": true,
+            "path": format!("/s/{token}"),
+        }))),
+        None => Ok(Json(json!({
+            "enabled": false,
+            "path": null,
+        }))),
+    }
+}
+
+async fn public_share_page(
+    State(app): State<App>,
+    Path(token): Path<String>,
+) -> Result<Response> {
+    app.config.tokens.share(&token)?;
+    let mut response = web::page().await.into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
+    );
+    Ok(response)
+}
+
+async fn public_flow(
+    State(app): State<App>,
+    Path(token): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> Result<impl IntoResponse> {
+    app.config.tokens.share(&token)?;
+    let query: FlowQuery = query(raw)?;
+    let snapshot = app
+        .db
+        .run(move |db| flow::snapshot(db, query.date.as_deref(), &app.config.timezone, false))
+        .await?;
+    Ok(Json(PublicFlowSnapshot::from_flow(snapshot)))
+}
+
+async fn public_stream(
+    State(app): State<App>,
+    Path(token): Path<String>,
+    RawQuery(raw): RawQuery,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    app.config.tokens.share(&token)?;
+    build_change_stream(&app, raw, &headers)
+}
+
 async fn list_goals(State(app): State<App>, RawQuery(raw): RawQuery) -> Result<impl IntoResponse> {
     let query: GoalQuery = query(raw)?;
     let goals = app
@@ -617,6 +807,14 @@ async fn change_stream(
     RawQuery(raw): RawQuery,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
+    build_change_stream(&app, raw, &headers)
+}
+
+fn build_change_stream(
+    app: &App,
+    raw: Option<String>,
+    headers: &HeaderMap,
+) -> Result<impl IntoResponse + use<>> {
     let query: StreamQuery = query(raw)?;
     let last_id = headers
         .get("last-event-id")

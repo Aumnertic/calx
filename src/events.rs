@@ -101,7 +101,7 @@ pub struct EventQuery {
     pub external_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Occurrence {
     pub occurrence_id: String,
     #[serde(flatten)]

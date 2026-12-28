@@ -8,6 +8,7 @@ pub struct Tokens {
     pub human: Option<String>,
     pub agent: Option<String>,
     pub ics: Option<String>,
+    pub share: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,12 +56,16 @@ impl Tokens {
             human: var("AUMN_CAL_HUMAN_TOKEN"),
             agent: var("AUMN_CAL_AGENT_TOKEN"),
             ics: var("AUMN_CAL_ICS_TOKEN"),
+            share: var("AUMN_CAL_SHARE_TOKEN"),
         }
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
         let mut distinct = std::collections::BTreeSet::new();
-        for token in [&self.human, &self.agent, &self.ics].into_iter().flatten() {
+        for token in [&self.human, &self.agent, &self.ics, &self.share]
+            .into_iter()
+            .flatten()
+        {
             anyhow::ensure!(
                 !token.is_empty()
                     && token
@@ -74,6 +79,12 @@ impl Tokens {
             anyhow::ensure!(
                 !token.contains('/'),
                 "ICS token must fit in one URL path segment"
+            );
+        }
+        if let Some(token) = &self.share {
+            anyhow::ensure!(
+                !token.contains('/'),
+                "share token must fit in one URL path segment"
             );
         }
         Ok(())
@@ -94,7 +105,7 @@ impl Tokens {
         if matches(self.agent.as_deref(), token) {
             return Ok(Actor::Agent);
         }
-        if matches(self.ics.as_deref(), token) {
+        if matches(self.ics.as_deref(), token) || matches(self.share.as_deref(), token) {
             return Err(Error::Forbidden);
         }
         Err(Error::Unauthorized)
@@ -104,5 +115,11 @@ impl Tokens {
         matches(self.ics.as_deref(), token)
             .then_some(())
             .ok_or(Error::NotFound("feed"))
+    }
+
+    pub fn share(&self, token: &str) -> Result<()> {
+        matches(self.share.as_deref(), token)
+            .then_some(())
+            .ok_or(Error::NotFound("share"))
     }
 }

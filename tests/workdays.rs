@@ -103,6 +103,7 @@ async fn notices_replace_whole_years_and_serve_holidays_and_makeup_days() {
             human: Some("human-test".into()),
             agent: Some("agent-test".into()),
             ics: Some("feed-test".into()),
+            share: None,
         },
         ..Config::default()
     };

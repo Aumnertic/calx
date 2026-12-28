@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod flow;
 pub mod goals;
 pub mod ics;
 pub mod mcp;

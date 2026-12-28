@@ -141,6 +141,7 @@ fn build_config(base: &Url) -> Config {
             human: Some("human-test".into()),
             agent: Some("agent-test".into()),
             ics: Some("feed-test".into()),
+            share: None,
         },
         mcp_origins: vec!["http://localhost:18082".into()],
         access: Access {
@@ -521,6 +522,7 @@ async fn two_profiles_bound_to_distinct_https_domains_isolate_sessions_origins_a
             human: Some(human_tok.into()),
             agent: Some(format!("{human_tok}-agent")),
             ics: Some(format!("{human_tok}-ics")),
+            share: None,
         };
         cfg.mcp_origins = vec![format!("https://{domain}")];
         cfg.access.redirect_uri = Some(Url::parse(&format!("https://{domain}/auth/callback")).unwrap());

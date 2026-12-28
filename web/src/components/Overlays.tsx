@@ -27,10 +27,13 @@ export function Toast() {
 }
 
 export function AccessGate() {
+  const readOnly = useCal((s) => s.readOnly);
   const authenticated = useCal((s) => s.authenticated);
   const authChecked = useCal((s) => s.authChecked);
   const notice = useCal((s) => s.notice);
   const reloginUrl = useCal((s) => s.reloginUrl);
+
+  if (readOnly) return null;
 
   return (
     <AnimatePresence>

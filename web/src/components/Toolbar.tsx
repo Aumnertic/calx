@@ -13,7 +13,7 @@ import {
 } from "../actions";
 import { addDays, dayOfMonth, eventTime, monday, monthOf, yearOf, weekdayLabel } from "../time";
 import type { Mode } from "../types";
-import { Check, ChevronLeft, ChevronRight, Close, Inbox, Plus, Target, Timeline } from "./Icons";
+import { Check, ChevronLeft, ChevronRight, Close, Inbox, Plus, Spark, Target, Timeline } from "./Icons";
 
 const MODES: { value: Mode; label: string; key: string }[] = [
   { value: "day", label: "日", key: "D" },
@@ -200,6 +200,17 @@ export function Toolbar() {
       <div className="toolbar-end">
         <InboxButton />
         <div className="segmented" role="group" aria-label="视图与面板">
+          <button
+            type="button"
+            aria-pressed={activeView === "flow"}
+            onClick={() => setSurface("flow")}
+            title="回到此刻执行流"
+          >
+            <span className="seg-label seg-with-icon">
+              <Spark />此刻
+            </span>
+          </button>
+          <span className="seg-divider" aria-hidden="true" />
           {MODES.map((m) => (
             <button
               key={m.value}

@@ -28,6 +28,20 @@ export async function api<T>(path: string, { method = "GET", body, key, signal }
   return data as T;
 }
 
+/** Strictly GET-only fetch for read-only public share endpoints (/v1/public/:token/*). */
+export async function apiPublic<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(12_000);
+  const response = await fetch(path, {
+    method: "GET",
+    cache: "no-store",
+    credentials: "omit",
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new ApiError(response.status, data?.error?.message ?? "共享链接无效或已失效。");
+  return data as T;
+}
+
 export const requestKey = () =>
   "cal-web-" + Array.from(crypto.getRandomValues(new Uint32Array(4)), (w) => w.toString(16).padStart(8, "0")).join("");
 
@@ -67,14 +81,20 @@ async function readEvents(body: ReadableStream<Uint8Array>, onChange: () => void
 }
 
 interface ListenHandlers {
+  path?: string;
+  credentials?: RequestCredentials;
   onStatus: (status: "online" | "retry") => void;
   onChange: () => void;
-  onUnauthorized: () => void;
+  onUnauthorized?: () => void;
+  onNotFound?: () => void;
 }
 
 /** SSE change feed with watchdog + exponential backoff. Resolves when `session` aborts. */
 export async function listen(session: AbortSignal, handlers: ListenHandlers) {
+  const path = handlers.path ?? "/v1/sync/stream";
+  const credentials = handlers.credentials ?? "same-origin";
   let delay = 500;
+  let firstConnect = true;
   while (!session.aborted) {
     const request = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,14 +104,19 @@ export async function listen(session: AbortSignal, handlers: ListenHandlers) {
     };
     try {
       watchdog();
-      const response = await fetch("/v1/sync/stream", {
+      const response = await fetch(path, {
         headers: { Accept: "text/event-stream" },
-        credentials: "same-origin",
-        signal: AbortSignal.any([session, request.signal]), cache: "no-store",
+        credentials,
+        signal: AbortSignal.any([session, request.signal]),
+        cache: "no-store",
       });
       if (session.aborted) return;
+      if (response.status === 404 && handlers.onNotFound) {
+        handlers.onNotFound();
+        return;
+      }
       if (response.status === 401 || response.status === 403) {
-        handlers.onUnauthorized();
+        handlers.onUnauthorized?.();
         return;
       }
       if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
@@ -99,7 +124,8 @@ export async function listen(session: AbortSignal, handlers: ListenHandlers) {
       }
       delay = 500;
       handlers.onStatus("online");
-      handlers.onChange();
+      if (!firstConnect) handlers.onChange();
+      firstConnect = false;
       await readEvents(response.body, handlers.onChange, watchdog);
     } catch {
       if (session.aborted) return;
