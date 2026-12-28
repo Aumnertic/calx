@@ -5,6 +5,7 @@ import type {
   CalEvent,
   FlowSnapshot,
   FlowSwitchResponse,
+  FocusSessionView,
   Occurrence,
   ShareLinkResponse,
   TaskDifficulty,
@@ -15,7 +16,7 @@ import type {
   Todo,
   WorkdayItem,
 } from "./types";
-import { addDays, getZone, instant, setZone, today } from "./time";
+import { addDays, clock, getZone, instant, setZone, today } from "./time";
 
 /* ── Refresh plumbing ────────────────────────────────────── */
 
@@ -23,7 +24,181 @@ let session: AbortController | null = null;
 let inflightFlow: AbortController | null = null;
 let inflightUpcoming: AbortController | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
 let sessionEpoch = 0;
+let lastSnapshotAt = 0;
+let staleWhileHidden = false;
+
+const FALLBACK_REFRESH_MS = 5 * 60_000;
+const BOUNDARY_BUFFER_MS = 1_000;
+const MIN_BOUNDARY_DELAY_MS = 1_500;
+const FOCUS_REFRESH_COOLDOWN_MS = 5_000;
+
+function isSessionActive(): boolean {
+  const { authenticated, readOnly, shareToken, shareInvalid } = getState();
+  return readOnly ? Boolean(shareToken && !shareInvalid) : authenticated;
+}
+
+function clearBoundaryRefresh() {
+  clearTimeout(boundaryTimer);
+  boundaryTimer = undefined;
+}
+
+function safeInstant(date: string, time: string, tz: string): number | null {
+  try {
+    return instant(date, time, tz, true);
+  } catch {
+    return null;
+  }
+}
+
+function nextBoundaryMs(flow: FlowSnapshot, nowMs: number): number {
+  const candidates: number[] = [nowMs + FALLBACK_REFRESH_MS];
+  const pushFuture = (ms: number | null | undefined) => {
+    if (ms != null && Number.isFinite(ms) && ms > nowMs) candidates.push(ms);
+  };
+
+  // 1. Local midnight rollover
+  pushFuture(safeInstant(addDays(flow.date, 1), "00:00", flow.timezone));
+
+  // 2. Confirmed non-all-day event start & end boundaries
+  for (const ev of flow.today_events) {
+    if (ev.all_day || ev.status === "cancelled" || ev.status === "dismissed" || ev.status === "tentative") continue;
+    pushFuture(ev.start_at_ms);
+    if (ev.end_at_ms > ev.start_at_ms) pushFuture(ev.end_at_ms);
+  }
+  if (flow.active_event) pushFuture(flow.active_event.end_at_ms);
+  if (flow.next_fixed_event?.occurrence) {
+    pushFuture(flow.next_fixed_event.occurrence.start_at_ms);
+    pushFuture(flow.next_fixed_event.occurrence.end_at_ms);
+  }
+
+  // 3. TimeProfile window transitions (active end + next window start/end)
+  if (!flow.active_profile.is_fallback && flow.active_profile.end_min > 0 && flow.active_profile.end_min < 1440) {
+    pushFuture(safeInstant(flow.date, clock(flow.active_profile.end_min), flow.timezone));
+  }
+  const nextWindow = flow.soft_nudge?.next_window;
+  if (nextWindow) {
+    if (nextWindow.start_min >= 0 && nextWindow.start_min < 1440) {
+      pushFuture(safeInstant(flow.date, clock(nextWindow.start_min), flow.timezone));
+    }
+    if (nextWindow.end_min > 0 && nextWindow.end_min < 1440) {
+      pushFuture(safeInstant(flow.date, clock(nextWindow.end_min), flow.timezone));
+    }
+  }
+
+  // 4. Same-day due_at_ms todo boundaries (overdue transitions)
+  for (const r of [...flow.top3, ...flow.rest]) {
+    if (r.todo.due_at_ms != null) pushFuture(r.todo.due_at_ms);
+  }
+
+  return Math.min(...candidates);
+}
+
+function scheduleBoundaryRefresh(flow: FlowSnapshot | null) {
+  clearBoundaryRefresh();
+  if (!flow || !isSessionActive()) return;
+  const nowMs = Date.now() + getState().clockOffsetMs;
+  const targetMs = nextBoundaryMs(flow, nowMs);
+  const delay = Math.max(
+    MIN_BOUNDARY_DELAY_MS,
+    Math.min(FALLBACK_REFRESH_MS, targetMs - nowMs + BOUNDARY_BUFFER_MS),
+  );
+  const epoch = sessionEpoch;
+  boundaryTimer = setTimeout(() => {
+    boundaryTimer = undefined;
+    if (epoch !== sessionEpoch || !isSessionActive()) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      staleWhileHidden = true;
+      return;
+    }
+    queueRefresh(0);
+  }, delay);
+}
+
+/** Project live todo/event titles onto session labels so Left (NowPanel) and Right (DayShape) never diverge. */
+function normalizeSnapshotLabels(snapshot: FlowSnapshot): FlowSnapshot {
+  const todoTitles = new Map<string, string>();
+  for (const r of snapshot.top3) todoTitles.set(r.todo.id, r.todo.title);
+  for (const r of snapshot.rest) todoTitles.set(r.todo.id, r.todo.title);
+  for (const t of snapshot.completed_today) todoTitles.set(t.id, t.title);
+  for (const t of snapshot.skipped_today) todoTitles.set(t.id, t.title);
+
+  const eventTitles = new Map<string, string>();
+  for (const ev of snapshot.today_events) {
+    eventTitles.set(ev.id, ev.title);
+    if (ev.occurrence_id) eventTitles.set(ev.occurrence_id, ev.title);
+  }
+
+  const syncSession = (s: FocusSessionView): FocusSessionView => {
+    if (s.kind !== "working") return s;
+    const liveTitle =
+      (s.todo_id ? todoTitles.get(s.todo_id) : undefined) ??
+      (s.event_id ? eventTitles.get(s.event_id) : undefined);
+    if (liveTitle && liveTitle !== s.label) return { ...s, label: liveTitle };
+    return s;
+  };
+
+  let changed = false;
+  const current = snapshot.current_session ? syncSession(snapshot.current_session) : null;
+  if (current !== snapshot.current_session) changed = true;
+
+  const sessions = snapshot.today_sessions.map((s) => {
+    const next = syncSession(s);
+    if (next !== s) changed = true;
+    return next;
+  });
+
+  return changed ? { ...snapshot, current_session: current, today_sessions: sessions } : snapshot;
+}
+
+function mergeSwitchedSessions(
+  existing: FocusSessionView[],
+  newSession: FocusSessionView,
+  closedSession: FocusSessionView | null,
+): FocusSessionView[] {
+  const closedById = closedSession?.id ?? null;
+  const closeAt = closedSession?.ended_at_ms ?? newSession.started_at_ms;
+  let updatedClosed = false;
+  let updatedNew = false;
+
+  const next = existing.map((s) => {
+    if (s.id === newSession.id) {
+      updatedNew = true;
+      return newSession;
+    }
+    if (closedById && s.id === closedById) {
+      updatedClosed = true;
+      return closedSession!;
+    }
+    if (s.ended_at_ms == null) {
+      return {
+        ...s,
+        ended_at_ms: Math.max(s.started_at_ms, closeAt),
+      };
+    }
+    return s;
+  });
+
+  if (closedSession && !updatedClosed && closedSession.id !== newSession.id) {
+    next.push(closedSession);
+  }
+  if (!updatedNew) {
+    next.push(newSession);
+  }
+  return next.sort((a, b) => a.started_at_ms - b.started_at_ms);
+}
+
+function patchTodoInFlow(flow: FlowSnapshot, saved: Todo): FlowSnapshot {
+  const replace = (t: Todo) => (t.id === saved.id ? saved : t);
+  return normalizeSnapshotLabels({
+    ...flow,
+    top3: flow.top3.map((r) => (r.todo.id === saved.id ? { ...r, todo: saved } : r)),
+    rest: flow.rest.map((r) => (r.todo.id === saved.id ? { ...r, todo: saved } : r)),
+    completed_today: flow.completed_today.map(replace),
+    skipped_today: flow.skipped_today.map(replace),
+  });
+}
 
 export function queueRefresh(delay = 60) {
   clearTimeout(refreshTimer);
@@ -41,15 +216,19 @@ export function queueRefresh(delay = 60) {
 }
 
 function applySnapshot(snapshot: FlowSnapshot, extra: Partial<ReturnType<typeof getState>> = {}) {
-  setZone(snapshot.timezone);
+  const normalized = normalizeSnapshotLabels(snapshot);
+  lastSnapshotAt = Date.now();
+  staleWhileHidden = false;
+  setZone(normalized.timezone);
   setState({
     ready: true,
     notice: "",
-    flow: snapshot,
+    flow: normalized,
     pending: null,
-    clockOffsetMs: snapshot.now_ms - Date.now(),
+    clockOffsetMs: normalized.now_ms - lastSnapshotAt,
     ...extra,
   });
+  scheduleBoundaryRefresh(normalized);
 }
 
 async function refreshPublicFlow() {
@@ -67,9 +246,11 @@ async function refreshPublicFlow() {
     if (controller.signal.aborted || epoch !== sessionEpoch) return;
     if (error instanceof ApiError && [400, 403, 404].includes(error.status)) {
       session?.abort();
+      clearBoundaryRefresh();
       setState({ ready: true, shareInvalid: true, connection: "offline", flow: null });
     } else {
       setState({ notice: "暂时连不上，恢复后会自动更新。" });
+      scheduleBoundaryRefresh(getState().flow);
     }
   }
 }
@@ -91,8 +272,36 @@ async function refreshFlow() {
       expireSession("登录已过期，请重新登录。");
     } else {
       setState({ notice: "暂时连不上，恢复后会自动更新。" });
+      scheduleBoundaryRefresh(getState().flow);
     }
   }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !isSessionActive()) return;
+    if (staleWhileHidden || Date.now() - lastSnapshotAt >= FOCUS_REFRESH_COOLDOWN_MS) {
+      staleWhileHidden = false;
+      queueRefresh(0);
+    } else {
+      scheduleBoundaryRefresh(getState().flow);
+    }
+  });
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("focus", () => {
+    if (!isSessionActive()) return;
+    if (staleWhileHidden || Date.now() - lastSnapshotAt >= FOCUS_REFRESH_COOLDOWN_MS) {
+      staleWhileHidden = false;
+      queueRefresh(0);
+    }
+  });
+  window.addEventListener("online", () => {
+    if (!isSessionActive()) return;
+    staleWhileHidden = false;
+    queueRefresh(0);
+  });
 }
 
 /* ── Boot ────────────────────────────────────────────────── */
@@ -112,6 +321,7 @@ export async function bootstrap() {
       applySnapshot({ ...snapshot, read_only: true }, { shareInvalid: false });
       const invalid = () => {
         session?.abort();
+        clearBoundaryRefresh();
         setState({ shareInvalid: true, connection: "offline", flow: null });
       };
       void listen(session.signal, {
@@ -159,6 +369,8 @@ export function expireSession(notice = "", reloginUrl = "/auth/login") {
   inflightFlow?.abort();
   inflightUpcoming?.abort();
   clearTimeout(refreshTimer);
+  clearBoundaryRefresh();
+  staleWhileHidden = false;
   setState({
     authenticated: false, authChecked: true, reloginUrl, connection: "offline", ready: false, notice,
     flow: null, flowBusy: false, pending: null, sheet: null, settingsOpen: false,
@@ -192,11 +404,20 @@ async function flowSwitch(path: string, body: Record<string, unknown>, pending: 
   setState({ flowBusy: true, pending });
   try {
     const res = await api<FlowSwitchResponse>(path, { method: "POST", body, key: requestKey() });
-    setState((s) => ({ flowBusy: false, flow: s.flow ? { ...s.flow, current_session: res.session } : s.flow }));
+    setState((s) => {
+      if (!s.flow) return {};
+      const nextFlow = normalizeSnapshotLabels({
+        ...s.flow,
+        current_session: res.session,
+        today_sessions: mergeSwitchedSessions(s.flow.today_sessions, res.session, res.closed_session),
+      });
+      return { flow: nextFlow };
+    });
     queueRefresh(0);
   } catch (error) {
-    setState({ flowBusy: false, pending: null });
     report(error);
+  } finally {
+    setState({ flowBusy: false, pending: null });
   }
 }
 
@@ -235,6 +456,19 @@ export async function completeTodo(todo: Todo) {
         queueRefresh(0);
       }
     });
+    queueRefresh(0);
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function reopenTodo(todo: Todo) {
+  if (!canWrite()) return;
+  try {
+    await api<Todo>(`/v1/todos/${encodeURIComponent(todo.id)}/reopen`, {
+      method: "POST", body: { version: todo.version }, key: requestKey(),
+    });
+    toast(`「${todo.title}」已放回清单`);
     queueRefresh(0);
   } catch (error) {
     report(error);
@@ -401,7 +635,10 @@ export async function saveSheetDraft(draft: ActionItemDraft): Promise<Todo | nul
   try {
     const path = isEdit ? `/v1/todos/${encodeURIComponent(draft.id!)}` : "/v1/todos";
     const saved = await api<Todo>(path, { method: isEdit ? "PATCH" : "POST", body: draftToTodoPayload(draft, isEdit), key: requestKey() });
-    setState({ sheet: null });
+    setState((s) => ({
+      sheet: null,
+      flow: isEdit && s.flow ? patchTodoInFlow(s.flow, saved) : s.flow,
+    }));
     toast(isEdit ? "已保存" : "已添加");
     queueRefresh(0);
     return saved;

@@ -391,7 +391,16 @@ pub fn edit(db: &Db, id: &str, edit: Edit, lists: &Lists) -> Result<Todo> {
         let mut new = old.clone();
         new.fields = patch(&old.fields, edit.fields)?;
         new.fields.validate(tx, Some(id), Some(&old), lists)?;
-        change(tx, old, new)
+        let old_title = old.fields.title.clone();
+        let updated = change(tx, old, new)?;
+        crate::flow::sync_working_label_for_todo_tx(
+            tx,
+            &updated.id,
+            &old_title,
+            &updated.fields.title,
+            updated.updated_at_ms,
+        )?;
+        Ok(updated)
     })
 }
 
@@ -478,9 +487,11 @@ pub fn daily_skip(
     request: DailySkipRequest,
     timezone: &str,
 ) -> Result<Todo> {
+    let zone = time::zone(timezone)?;
+    let today = time::day_of(db::now_ms(), &zone)?.to_string();
     let date = match request.date {
         Some(raw) => time::date(&raw)?.to_string(),
-        None => time::day_of(db::now_ms(), &time::zone(timezone)?)?.to_string(),
+        None => today.clone(),
     };
     db.write(|tx| {
         let old = Todo::get(tx, id)?;
@@ -501,7 +512,17 @@ pub fn daily_skip(
         } else {
             new.fields.daily_skipped_date = None;
         }
-        change(tx, old, new)
+        let changed = new != old;
+        let updated = change(tx, old, new)?;
+        if request.skip && date == today {
+            let close_now = if changed {
+                updated.updated_at_ms
+            } else {
+                db::change_time(tx)?
+            };
+            crate::flow::close_working_for_todo_tx(tx, &updated.id, close_now)?;
+        }
+        Ok(updated)
     })
 }
 

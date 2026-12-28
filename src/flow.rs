@@ -464,7 +464,7 @@ fn switch_tx(
     rest_target_secs: Option<i64>,
 ) -> Result<FlowSwitchResponse> {
     let now = db::change_time(tx)?;
-    let closed_session = if let Some(mut open) = load_open_session(tx)? {
+    let (closed_session, started_at_ms) = if let Some(mut open) = load_open_session(tx)? {
         let ended = open.started_at_ms.max(now);
         tx.prepare_cached(
             "UPDATE focus_sessions SET ended_at_ms = ?1, updated_at_ms = ?2 WHERE id = ?3",
@@ -472,9 +472,9 @@ fn switch_tx(
         .execute(params![ended, now, open.id])?;
         open.ended_at_ms = Some(ended);
         open.updated_at_ms = now;
-        Some(open.view(now))
+        (Some(open.view(now)), ended)
     } else {
-        None
+        (None, now)
     };
 
     let session = FocusSession {
@@ -484,7 +484,7 @@ fn switch_tx(
         event_id,
         label,
         rest_target_secs,
-        started_at_ms: now,
+        started_at_ms,
         ended_at_ms: None,
         created_at_ms: now,
         updated_at_ms: now,
@@ -496,15 +496,7 @@ fn switch_tx(
     })
 }
 
-/// If an open `working` FocusSession references `todo_id`, close it at `now`
-/// and immediately open a `free` session inside the caller's transaction.
-pub fn close_working_for_todo_tx(tx: &Transaction<'_>, todo_id: &str, now: i64) -> Result<()> {
-    let Some(open) = load_open_session(tx)? else {
-        return Ok(());
-    };
-    if open.kind != "working" || open.todo_id.as_deref() != Some(todo_id) {
-        return Ok(());
-    }
+fn close_open_to_free_tx(tx: &Transaction<'_>, open: &FocusSession, now: i64) -> Result<()> {
     let ended = open.started_at_ms.max(now);
     tx.prepare_cached(
         "UPDATE focus_sessions SET ended_at_ms = ?1, updated_at_ms = ?2 WHERE id = ?3",
@@ -524,6 +516,80 @@ pub fn close_working_for_todo_tx(tx: &Transaction<'_>, todo_id: &str, now: i64) 
         updated_at_ms: now,
     };
     insert_session_tx(tx, &free_session)?;
+    Ok(())
+}
+
+/// If an open `working` FocusSession references `todo_id`, close it at `now`
+/// and immediately open a `free` session inside the caller's transaction.
+pub fn close_working_for_todo_tx(tx: &Transaction<'_>, todo_id: &str, now: i64) -> Result<()> {
+    let Some(open) = load_open_session(tx)? else {
+        return Ok(());
+    };
+    if open.kind != "working" || open.todo_id.as_deref() != Some(todo_id) {
+        return Ok(());
+    }
+    close_open_to_free_tx(tx, &open, now)
+}
+
+/// If an open `working` FocusSession references `event_id`, close it at `now`
+/// and immediately open a `free` session inside the caller's transaction.
+pub fn close_working_for_event_tx(tx: &Transaction<'_>, event_id: &str, now: i64) -> Result<()> {
+    let Some(open) = load_open_session(tx)? else {
+        return Ok(());
+    };
+    if open.kind != "working" || open.event_id.as_deref() != Some(event_id) {
+        return Ok(());
+    }
+    close_open_to_free_tx(tx, &open, now)
+}
+
+/// If an open `working` FocusSession references `todo_id` and its label still matches `old_title`,
+/// keep the label synchronized with `new_title` inside the caller's transaction.
+pub fn sync_working_label_for_todo_tx(
+    tx: &Transaction<'_>,
+    todo_id: &str,
+    old_title: &str,
+    new_title: &str,
+    now: i64,
+) -> Result<()> {
+    if old_title == new_title {
+        return Ok(());
+    }
+    let Some(open) = load_open_session(tx)? else {
+        return Ok(());
+    };
+    if open.kind != "working" || open.todo_id.as_deref() != Some(todo_id) || open.label != old_title
+    {
+        return Ok(());
+    }
+    tx.prepare_cached("UPDATE focus_sessions SET label = ?1, updated_at_ms = ?2 WHERE id = ?3")?
+        .execute(params![new_title, now, open.id])?;
+    Ok(())
+}
+
+/// If an open `working` FocusSession references `event_id` and its label still matches `old_title`,
+/// keep the label synchronized with `new_title` inside the caller's transaction.
+pub fn sync_working_label_for_event_tx(
+    tx: &Transaction<'_>,
+    event_id: &str,
+    old_title: &str,
+    new_title: &str,
+    now: i64,
+) -> Result<()> {
+    if old_title == new_title {
+        return Ok(());
+    }
+    let Some(open) = load_open_session(tx)? else {
+        return Ok(());
+    };
+    if open.kind != "working"
+        || open.event_id.as_deref() != Some(event_id)
+        || open.label != old_title
+    {
+        return Ok(());
+    }
+    tx.prepare_cached("UPDATE focus_sessions SET label = ?1, updated_at_ms = ?2 WHERE id = ?3")?
+        .execute(params![new_title, now, open.id])?;
     Ok(())
 }
 
@@ -826,6 +892,7 @@ pub fn snapshot_at(
         active_profile,
         soft_nudge,
         active_todos,
+        completed_oneoffs,
         pending_proposals,
     ) = db.read(|conn| {
         let day_status = workdays::day_status(conn, &date_str)?;
@@ -852,6 +919,7 @@ pub fn snapshot_at(
         let soft_nudge = compute_soft_nudge(
             conn,
             current_session_raw.as_ref(),
+            &date_str,
             &active_profile,
             next_window,
             &zone,
@@ -862,6 +930,17 @@ pub fn snapshot_at(
         let active_todos = conn
             .prepare_cached("SELECT * FROM todos WHERE status = 'todo'")?
             .query_map([], Todo::row)?
+            .collect::<rusqlite::Result<Vec<Todo>>>()?;
+
+        let completed_oneoffs = conn
+            .prepare_cached(
+                "SELECT * FROM todos
+                 WHERE status = 'done'
+                   AND repeat_rule IS NULL
+                   AND completed_at_ms >= ?1
+                   AND completed_at_ms < ?2",
+            )?
+            .query_map(params![day_start_ms, day_end_ms], Todo::row)?
             .collect::<rusqlite::Result<Vec<Todo>>>()?;
 
         let pending_events = events::list(
@@ -886,6 +965,7 @@ pub fn snapshot_at(
             active_profile,
             soft_nudge,
             active_todos,
+            completed_oneoffs,
             PendingProposals {
                 events: pending_events,
                 todos: pending_todos,
@@ -934,7 +1014,7 @@ pub fn snapshot_at(
         .filter_map(|s| s.todo_id.clone())
         .collect();
 
-    let (top3, rest, completed_today, skipped_today) = rank_todos(
+    let (top3, rest, mut completed_today, skipped_today) = rank_todos(
         active_todos,
         target_date,
         &date_str,
@@ -945,6 +1025,8 @@ pub fn snapshot_at(
         gap_mins,
         &worked_today_todo_ids,
     )?;
+    completed_today.extend(completed_oneoffs);
+    sort_completed_today(&mut completed_today);
 
     Ok(FlowSnapshot {
         now_ms,
@@ -968,9 +1050,22 @@ pub fn snapshot_at(
     })
 }
 
+fn sort_completed_today(items: &mut [Todo]) {
+    items.sort_by(|a, b| {
+        let a_ts = a.completed_at_ms.unwrap_or(a.updated_at_ms);
+        let b_ts = b.completed_at_ms.unwrap_or(b.updated_at_ms);
+        (Reverse(a_ts), Reverse(a.updated_at_ms), &a.id).cmp(&(
+            Reverse(b_ts),
+            Reverse(b.updated_at_ms),
+            &b.id,
+        ))
+    });
+}
+
 fn compute_soft_nudge(
     conn: &Connection,
     current_session: Option<&FocusSession>,
+    current_date: &str,
     active_profile: &ActiveTimeProfile,
     next_window: Option<NextTimeWindow>,
     zone: &TimeZone,
@@ -990,7 +1085,19 @@ fn compute_soft_nudge(
         let started_profiles = load_profiles_by_day_type(conn, started_day_type)?;
         let previous_profile = resolve_profile(&started_profiles, started_day_type, started_min);
 
-        if previous_profile.id != active_profile.id {
+        let previous_window = (
+            started_date.as_str(),
+            previous_profile.id.as_str(),
+            previous_profile.start_min,
+            previous_profile.end_min,
+        );
+        let current_window = (
+            current_date,
+            active_profile.id.as_str(),
+            active_profile.start_min,
+            active_profile.end_min,
+        );
+        if previous_window != current_window {
             return Ok(SoftNudge {
                 window_changed_since_session_start: true,
                 previous_profile_name: Some(previous_profile.name),
@@ -1046,7 +1153,7 @@ pub fn rank_todos(
         eligible.push(todo);
     }
 
-    completed_today.sort_by(|a, b| (Reverse(a.updated_at_ms), &a.id).cmp(&(Reverse(b.updated_at_ms), &b.id)));
+    sort_completed_today(&mut completed_today);
     skipped_today.sort_by(|a, b| (Reverse(a.updated_at_ms), &a.id).cmp(&(Reverse(b.updated_at_ms), &b.id)));
 
     struct Scored {

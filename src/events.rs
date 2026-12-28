@@ -401,7 +401,16 @@ pub fn edit(
         let mut new = old.clone();
         new.fields = patch(&old.fields, edit.fields)?;
         new.fields.validate(tz)?;
-        change(tx, old, new, actor, "edited", None)
+        let old_title = old.fields.title.clone();
+        let updated = change(tx, old, new, actor, "edited", None)?;
+        crate::flow::sync_working_label_for_event_tx(
+            tx,
+            &updated.id,
+            &old_title,
+            &updated.fields.title,
+            updated.updated_at_ms,
+        )?;
+        Ok(updated)
     })
 }
 
@@ -459,7 +468,11 @@ pub fn action(
             }
             _ => return Err(Error::NotFound("event action")),
         };
-        change(tx, old, new, actor, revision, request.note.as_deref())
+        let updated = change(tx, old, new, actor, revision, request.note.as_deref())?;
+        if matches!(action, "cancel" | "dismiss") {
+            crate::flow::close_working_for_event_tx(tx, &updated.id, updated.updated_at_ms)?;
+        }
+        Ok(updated)
     })
 }
 

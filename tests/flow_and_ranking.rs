@@ -1752,3 +1752,636 @@ async fn continuous_flow_invariants_and_fixed_event_visibility_across_sessions()
         .unwrap();
     assert_eq!(cancel_end, cancel_free_start);
 }
+
+#[tokio::test]
+async fn event_cancel_and_dismiss_close_linked_working_session_atomically() {
+    let (db, app) = server_with_share(None);
+    let now = db::now_ms();
+
+    let ev_active = json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Design Review",
+            "start_at_ms": now,
+            "end_at_ms": now + 3_600_000
+        }),
+        201,
+    )
+    .await;
+    let ev_other = json_at(
+        &app,
+        "POST",
+        "/v1/events",
+        Some("human-test"),
+        json!({
+            "title": "Unrelated Meeting",
+            "start_at_ms": now,
+            "end_at_ms": now + 3_600_000
+        }),
+        201,
+    )
+    .await;
+    let ev_tentative = json_at(
+        &app,
+        "POST",
+        "/v1/events/proposals",
+        Some("agent-test"),
+        json!({
+            "title": "Tentative Sync",
+            "start_at_ms": now,
+            "end_at_ms": now + 1_800_000
+        }),
+        201,
+    )
+    .await;
+
+    // 1. Start working on ev_active; editing its title syncs the open session label
+    let work_ev = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"event_id": ev_active["id"]}),
+        200,
+    )
+    .await;
+    let work_ev_id = work_ev["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(work_ev["session"]["label"], "Design Review");
+
+    json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/events/{}", ev_active["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1, "title": "Design Review v2"}),
+        200,
+    )
+    .await;
+    let snap_edited = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_edited["current_session"]["id"], work_ev_id);
+    assert_eq!(snap_edited["current_session"]["label"], "Design Review v2");
+
+    // 2. Cancelling an UNRELATED event does NOT disturb the active session on ev_active
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/events/{}/cancel", ev_other["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+    let snap_still = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_still["current_session"]["id"], work_ev_id);
+    assert_eq!(snap_still["current_session"]["kind"], "working");
+
+    // 3. Cancelling ev_active atomically closes working session and opens a ticking free session
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/events/{}/cancel", ev_active["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 2}),
+        200,
+    )
+    .await;
+    let (closed_end, free_start, open_count): (i64, i64, i64) = db
+        .read(|conn| {
+            let closed_end: i64 = conn.query_row(
+                "SELECT ended_at_ms FROM focus_sessions WHERE id = ?1",
+                [&work_ev_id],
+                |r| r.get(0),
+            )?;
+            let free_start: i64 = conn.query_row(
+                "SELECT started_at_ms FROM focus_sessions WHERE ended_at_ms IS NULL AND kind = 'free'",
+                [],
+                |r| r.get(0),
+            )?;
+            let open_count: i64 = conn.query_row(
+                "SELECT count(*) FROM focus_sessions WHERE ended_at_ms IS NULL",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((closed_end, free_start, open_count))
+        })
+        .unwrap();
+    assert_eq!(open_count, 1);
+    assert_eq!(closed_end, free_start);
+
+    // 4. Dismissing a tentative event linked to an open working session also closes it to free
+    let ev_tent_id = ev_tentative["id"].as_str().unwrap().to_owned();
+    db.write(|tx| {
+        let ts = db::change_time(tx)?;
+        tx.execute(
+            "UPDATE focus_sessions SET ended_at_ms = ?1, updated_at_ms = ?1 WHERE ended_at_ms IS NULL",
+            [ts],
+        )?;
+        tx.execute(
+            "INSERT INTO focus_sessions(id,kind,event_id,label,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES ('sess-tent-ev','working',?1,'Tentative Sync',?2,NULL,?2,?2)",
+            rusqlite::params![&ev_tent_id, ts],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/events/{ev_tent_id}/dismiss"),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+
+    let (dismiss_end, dismiss_free_start, dismiss_open_count): (i64, i64, i64) = db
+        .read(|conn| {
+            let closed_end: i64 = conn.query_row(
+                "SELECT ended_at_ms FROM focus_sessions WHERE id = 'sess-tent-ev'",
+                [],
+                |r| r.get(0),
+            )?;
+            let free_start: i64 = conn.query_row(
+                "SELECT started_at_ms FROM focus_sessions WHERE ended_at_ms IS NULL AND kind = 'free'",
+                [],
+                |r| r.get(0),
+            )?;
+            let open_count: i64 = conn.query_row(
+                "SELECT count(*) FROM focus_sessions WHERE ended_at_ms IS NULL",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((closed_end, free_start, open_count))
+        })
+        .unwrap();
+    assert_eq!(dismiss_open_count, 1);
+    assert_eq!(dismiss_end, dismiss_free_start);
+}
+
+#[tokio::test]
+async fn habit_daily_skip_today_closes_working_session_while_daily_done_and_other_dates_preserve_it()
+{
+    let (db, app) = server_with_share(None);
+    let zone = time::zone("Asia/Shanghai").unwrap();
+    let today_date = time::day_of(db::now_ms(), &zone).unwrap();
+    let tomorrow_str = today_date.tomorrow().unwrap().to_string();
+    let today_str = today_date.to_string();
+
+    let habit_a = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Read 20 pages", "repeat_rule": "daily"}),
+        201,
+    )
+    .await;
+    let habit_b = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Stretch", "repeat_rule": "daily"}),
+        201,
+    )
+    .await;
+
+    let work_a = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": habit_a["id"]}),
+        200,
+    )
+    .await;
+    let work_a_id = work_a["session"]["id"].as_str().unwrap().to_owned();
+
+    // 1. Editing active todo title updates the mirrored open session label
+    json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{}", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1, "title": "Read 30 pages"}),
+        200,
+    )
+    .await;
+    let snap_renamed = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_renamed["current_session"]["id"], work_a_id);
+    assert_eq!(snap_renamed["current_session"]["label"], "Read 30 pages");
+
+    // 2. daily-done for today does NOT close active working session (anti-guilt continued focus)
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-done", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 2, "done": true}),
+        200,
+    )
+    .await;
+    let snap_done = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_done["current_session"]["id"], work_a_id);
+    assert_eq!(snap_done["current_session"]["kind"], "working");
+
+    // 3. daily-skip for a DIFFERENT date (tomorrow) does NOT close today's working session
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 3, "skip": true, "date": tomorrow_str}),
+        200,
+    )
+    .await;
+    let snap_tomorrow = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_tomorrow["current_session"]["id"], work_a_id);
+    assert_eq!(snap_tomorrow["current_session"]["kind"], "working");
+
+    // 4. daily-skip on UNRELATED habit_b for today does NOT close habit_a's working session
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", habit_b["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 1, "skip": true}),
+        200,
+    )
+    .await;
+    let snap_other = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_other["current_session"]["id"], work_a_id);
+
+    // 5. daily-skip with skip=false for today does NOT close habit_a's working session
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 4, "skip": false, "date": today_str}),
+        200,
+    )
+    .await;
+    let snap_unskip = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_unskip["current_session"]["id"], work_a_id);
+
+    // 6. daily-skip with skip=true for today atomically closes habit_a's working session into free
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 5, "skip": true}),
+        200,
+    )
+    .await;
+    let (closed_end, free_start, open_count): (i64, i64, i64) = db
+        .read(|conn| {
+            let closed_end: i64 = conn.query_row(
+                "SELECT ended_at_ms FROM focus_sessions WHERE id = ?1",
+                [&work_a_id],
+                |r| r.get(0),
+            )?;
+            let free_start: i64 = conn.query_row(
+                "SELECT started_at_ms FROM focus_sessions WHERE ended_at_ms IS NULL AND kind = 'free'",
+                [],
+                |r| r.get(0),
+            )?;
+            let open_count: i64 = conn.query_row(
+                "SELECT count(*) FROM focus_sessions WHERE ended_at_ms IS NULL",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((closed_end, free_start, open_count))
+        })
+        .unwrap();
+    assert_eq!(open_count, 1);
+    assert_eq!(closed_end, free_start);
+
+    // 7. Re-starting habit_a after already skipped today and calling daily-skip(skip=true) again still closes it
+    let work_a2 = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": habit_a["id"], "label": "Custom Label"}),
+        200,
+    )
+    .await;
+    let work_a2_id = work_a2["session"]["id"].as_str().unwrap().to_owned();
+
+    // Editing todo title must NOT overwrite an explicit custom session label
+    json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{}", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"version": 6, "title": "Read 40 pages"}),
+        200,
+    )
+    .await;
+    let snap_custom = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_custom["current_session"]["label"], "Custom Label");
+
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{}/daily-skip", habit_a["id"].as_str().unwrap()),
+        Some("human-test"),
+        json!({"skip": true}),
+        200,
+    )
+    .await;
+    let snap_reskip = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(snap_reskip["current_session"]["kind"], "free");
+    assert_ne!(snap_reskip["current_session"]["id"], work_a2_id);
+}
+
+#[tokio::test]
+async fn completed_today_includes_oneoff_done_todos_and_habits_sorted_cleanly() {
+    let (db, app) = server_with_share(Some("share-completed-test"));
+    let now = ts_shanghai("2026-12-28T15:00:00");
+    let t_yesterday = ts_shanghai("2026-12-27T23:59:59");
+    let t_early = ts_shanghai("2026-12-28T09:00:00");
+    let t_tie = ts_shanghai("2026-12-28T10:00:00");
+    let t_habit = ts_shanghai("2026-12-28T11:00:00");
+    let t_late = ts_shanghai("2026-12-28T13:00:00");
+    let t_tomorrow = ts_shanghai("2026-12-29T00:00:00");
+
+    db.write(|tx| {
+        let mut insert = tx.prepare(
+            "INSERT INTO todos(
+                id,list_slug,source,source_ref,external_id,title,notes,status,priority,
+                completed_at_ms,version,created_at_ms,updated_at_ms,repeat_rule,daily_done_date
+             ) VALUES (?1,'inbox','manual',?2,?3,?4,?5,?6,2,?7,1,?8,?9,?10,?11)",
+        )?;
+        // Excluded: completed yesterday
+        insert.execute(rusqlite::params![
+            "todo-yesterday", None::<&str>, None::<&str>, "Yesterday done", "", "done",
+            Some(t_yesterday), t_yesterday, t_yesterday, None::<&str>, None::<&str>
+        ])?;
+        // Excluded: completed at exact tomorrow midnight (exclusive upper bound)
+        insert.execute(rusqlite::params![
+            "todo-tomorrow", None::<&str>, None::<&str>, "Tomorrow done", "", "done",
+            Some(t_tomorrow), t_tomorrow, t_tomorrow, None::<&str>, None::<&str>
+        ])?;
+        // Excluded: cancelled one-off
+        insert.execute(rusqlite::params![
+            "todo-cancelled", None::<&str>, None::<&str>, "Cancelled", "", "cancelled",
+            None::<i64>, t_early, t_early, None::<&str>, None::<&str>
+        ])?;
+        // Included: one-off completed early today (with private fields to verify public sanitization)
+        insert.execute(rusqlite::params![
+            "todo-early", Some("mail://secret"), Some("ext-early"), "One-off early", "PRIVATE NOTE", "done",
+            Some(t_early), t_early, t_early, None::<&str>, None::<&str>
+        ])?;
+        // Included: two tied one-offs at t_tie -> must sort deterministically by id ASC (tie-a before tie-b)
+        insert.execute(rusqlite::params![
+            "todo-tie-b", None::<&str>, None::<&str>, "Tie B", "", "done",
+            Some(t_tie), t_tie, t_tie, None::<&str>, None::<&str>
+        ])?;
+        insert.execute(rusqlite::params![
+            "todo-tie-a", None::<&str>, None::<&str>, "Tie A", "", "done",
+            Some(t_tie), t_tie, t_tie, None::<&str>, None::<&str>
+        ])?;
+        // Included: repeating habit marked daily_done for 2026-12-28
+        insert.execute(rusqlite::params![
+            "habit-mid", None::<&str>, None::<&str>, "Daily meditation", "HABIT NOTE", "todo",
+            None::<i64>, t_early, t_habit, Some("daily"), Some("2026-12-28")
+        ])?;
+        // Included: one-off completed late today (with updated_at_ms > completed_at_ms; primary sort uses completed_at_ms)
+        insert.execute(rusqlite::params![
+            "todo-late", None::<&str>, None::<&str>, "One-off late", "", "done",
+            Some(t_late), t_early, t_late + 60_000, None::<&str>, None::<&str>
+        ])?;
+        // Excluded: repeating habit with status='done' (repeat_rule IS NOT NULL)
+        insert.execute(rusqlite::params![
+            "habit-archived-done", None::<&str>, None::<&str>, "Archived habit", "", "done",
+            Some(t_late), t_early, t_late, Some("daily"), None::<&str>
+        ])?;
+        Ok(())
+    })
+    .unwrap();
+
+    let snap = flow::snapshot_at(&db, now, None, "Asia/Shanghai", true).unwrap();
+    let ids: Vec<&str> = snap.completed_today.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "todo-late",
+            "habit-mid",
+            "todo-tie-a",
+            "todo-tie-b",
+            "todo-early",
+        ]
+    );
+
+    // PublicFlowSnapshot preserves completed_today while sanitizing private fields
+    let public = flow::PublicFlowSnapshot::from_flow(snap);
+    assert_eq!(public.completed_today.len(), 5);
+    let early_pub = public
+        .completed_today
+        .iter()
+        .find(|t| t.id == "todo-early")
+        .unwrap();
+    assert_eq!(early_pub.fields.notes, "");
+    assert_eq!(early_pub.source_ref, None);
+    assert_eq!(early_pub.external_id, None);
+    let habit_pub = public
+        .completed_today
+        .iter()
+        .find(|t| t.id == "habit-mid")
+        .unwrap();
+    assert_eq!(habit_pub.fields.notes, "");
+
+    // End-to-end HTTP complete -> appears in GET /v1/flow completed_today; reopen -> removed
+    let live_todo = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({"title": "Ship backend fix"}),
+        201,
+    )
+    .await;
+    let live_id = live_todo["id"].as_str().unwrap();
+
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{live_id}/complete"),
+        Some("human-test"),
+        json!({"version": 1}),
+        200,
+    )
+    .await;
+    let flow_after_complete =
+        json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert!(
+        flow_after_complete["completed_today"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == live_id),
+        "completed one-off todo must appear in /v1/flow completed_today"
+    );
+
+    json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{live_id}/reopen"),
+        Some("human-test"),
+        json!({"version": 2}),
+        200,
+    )
+    .await;
+    let flow_after_reopen =
+        json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert!(
+        flow_after_reopen["completed_today"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != live_id),
+        "reopened one-off todo must leave completed_today"
+    );
+}
+
+#[tokio::test]
+async fn switch_tx_monotonic_boundary_and_soft_nudge_distinct_gaps_and_over_24h() {
+    let (db, app) = server_with_share(None);
+
+    // Part A: switch_tx preserves strict monotonic boundary when open session started_at_ms > now
+    let future_start = db::now_ms() + 3_600_000;
+    db.write(|tx| {
+        tx.execute(
+            "INSERT INTO focus_sessions(id,kind,label,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES ('sess-future','working','Clock rollback task',?1,NULL,?1,?1)",
+            [future_start],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let to_rest = json_at(
+        &app,
+        "POST",
+        "/v1/flow/rest",
+        Some("human-test"),
+        json!({"duration_secs": 300}),
+        200,
+    )
+    .await;
+    assert_eq!(to_rest["closed_session"]["id"], "sess-future");
+    assert_eq!(to_rest["closed_session"]["ended_at_ms"], future_start);
+    assert_eq!(to_rest["session"]["started_at_ms"], future_start);
+
+    let to_free = json_at(
+        &app,
+        "POST",
+        "/v1/flow/free",
+        Some("human-test"),
+        json!({}),
+        200,
+    )
+    .await;
+    assert_eq!(to_free["closed_session"]["ended_at_ms"], future_start);
+    assert_eq!(to_free["session"]["started_at_ms"], future_start);
+
+    let to_work = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"label": "Next focus"}),
+        200,
+    )
+    .await;
+    assert_eq!(to_work["closed_session"]["ended_at_ms"], future_start);
+    assert_eq!(to_work["session"]["started_at_ms"], future_start);
+
+    // Verify all rows form a non-overlapping contiguous monotonic chain in insertion order
+    let intervals: Vec<(i64, Option<i64>)> = db
+        .read(|conn| {
+            Ok(conn
+                .prepare("SELECT started_at_ms, ended_at_ms FROM focus_sessions ORDER BY rowid ASC")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?)
+        })
+        .unwrap();
+    assert_eq!(intervals.len(), 4);
+    for pair in intervals.windows(2) {
+        let (s0, e0) = pair[0];
+        let (s1, _) = pair[1];
+        let e0 = e0.expect("non-final session must be closed");
+        assert!(e0 >= s0);
+        assert_eq!(e0, s1, "sessions must be contiguous with zero overlap");
+    }
+
+    // Part B: compute_soft_nudge distinguishes separate fallback-free gaps and >24h sessions
+    // Tuesday 2026-12-29 workday defaults have fallback gaps at 12:00..14:00 (720..840) and 18:00..19:00 (1080..1140)
+    let gap1_start = ts_shanghai("2026-12-29T12:30:00");
+    let gap1_later = ts_shanghai("2026-12-29T13:30:00");
+    let gap2_time = ts_shanghai("2026-12-29T18:30:00");
+
+    db.write(|tx| {
+        tx.execute("DELETE FROM focus_sessions", [])?;
+        tx.execute(
+            "INSERT INTO focus_sessions(id,kind,label,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES ('sess-gap1','working','Noon flow',?1,NULL,?1,?1)",
+            [gap1_start],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    // Still inside the same fallback-free gap (720..840) -> no nudge
+    let same_gap = flow::snapshot_at(&db, gap1_later, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(same_gap.active_profile.id, "fallback-free");
+    assert!(!same_gap.soft_nudge.window_changed_since_session_start);
+    assert_eq!(same_gap.soft_nudge.message, None);
+
+    // Crossed afternoon core-exec into evening fallback-free gap (1080..1140) -> nudge fires!
+    let diff_gap = flow::snapshot_at(&db, gap2_time, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(diff_gap.active_profile.id, "fallback-free");
+    assert!(diff_gap.soft_nudge.window_changed_since_session_start);
+    assert_eq!(
+        diff_gap.soft_nudge.previous_profile_name.as_deref(),
+        Some("自由时间")
+    );
+    assert_eq!(diff_gap.soft_nudge.current_profile_name, "自由时间");
+    assert!(diff_gap.soft_nudge.message.is_some());
+
+    // >24h session starting Monday 09:30 (wd-deep-focus) evaluated Tuesday 10:00 (same wd-deep-focus ID) -> nudge fires!
+    let mon_morning = ts_shanghai("2026-12-28T09:30:00");
+    let mon_same_window = ts_shanghai("2026-12-28T10:30:00");
+    let tue_same_profile = ts_shanghai("2026-12-29T10:00:00");
+    db.write(|tx| {
+        tx.execute("DELETE FROM focus_sessions", [])?;
+        tx.execute(
+            "INSERT INTO focus_sessions(id,kind,label,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES ('sess-24h','working','Marathon session',?1,NULL,?1,?1)",
+            [mon_morning],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let same_day = flow::snapshot_at(&db, mon_same_window, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(same_day.active_profile.id, "wd-deep-focus");
+    assert!(!same_day.soft_nudge.window_changed_since_session_start);
+
+    let next_day = flow::snapshot_at(&db, tue_same_profile, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(next_day.active_profile.id, "wd-deep-focus");
+    assert!(next_day.soft_nudge.window_changed_since_session_start);
+    assert_eq!(
+        next_day.soft_nudge.previous_profile_name.as_deref(),
+        Some("深度专注")
+    );
+    assert_eq!(next_day.soft_nudge.current_profile_name, "深度专注");
+    assert!(next_day.soft_nudge.message.is_some());
+}

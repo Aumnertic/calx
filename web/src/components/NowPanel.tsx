@@ -27,7 +27,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
   const busy = useCal((s) => s.flowBusy);
   const now = useServerNow(1000);
   const vm: ViewModel = buildModel(flow, hidden, now);
-  const { mode, session, currentTodo, interruptEvent } = vm;
+  const { mode, session, currentTodo, currentEvent, activeEvent, interruptEvent } = vm;
   const wall = wallLine(flow, now);
   const showInterrupt = mode !== "event" && interruptEvent !== null;
 
@@ -53,7 +53,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
   if (mode === "working" && session) {
     stateLabel = "专注中";
     since = `${hhmm(session.started_at_ms)} 开始`;
-    title = currentTodo?.title ?? session.label ?? "专注";
+    title = currentTodo?.title ?? currentEvent?.title ?? session.label ?? "专注";
     clock = fmtTimer((now - session.started_at_ms) / 1000);
     clockAction = () => void startRest(300);
     meta = showInterrupt ? null : wall;
@@ -122,8 +122,8 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
         clockTitle = `轻点计时器回到：${resume.label}`;
       }
     }
-  } else if (mode === "event" && flow.active_event) {
-    const ev = flow.active_event;
+  } else if (mode === "event" && activeEvent) {
+    const ev = activeEvent;
     stateLabel = "日程进行中";
     since = eventSpan(ev);
     title = ev.title;
@@ -145,8 +145,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
       clock = "00:00";
     }
     clockAction = () => void startRest(300);
-    const hasLaterEvent = flow.today_events.some((e) => !e.all_day && e.end_at_ms > now);
-    meta = showInterrupt ? null : (wall ?? (hasLaterEvent ? null : "今天没有别的固定安排了"));
+    meta = showInterrupt ? null : (wall ?? "今天没有别的固定安排了");
     if (!readOnly && vm.queue.length === 0) {
       note = "清单空了，可以随时添加一件事，或继续留白。";
       showEmptyAdd = true;
@@ -216,8 +215,8 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
             <span className="now-interrupt-copy">
               {interruptEvent.kind === "active" ? (
                 <>
-                  {`「${interruptEvent.event.title}」已开始 `}
-                  <span className="now-interrupt-span">· {eventSpan(interruptEvent.event)}</span>
+                  <span className="now-interrupt-title">{`「${interruptEvent.event.title}」已开始`}</span>
+                  <span className="now-interrupt-span">{eventSpan(interruptEvent.event)}</span>
                 </>
               ) : (
                 `「${interruptEvent.event.title}」将在 ${interruptEvent.mins} 分钟后开始`

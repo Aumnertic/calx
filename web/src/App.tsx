@@ -32,7 +32,7 @@ function SheetHost() {
       onSave={async (draft) => { await saveSheetDraft(draft); }}
       onClose={closeSheet}
       onCheckboxToggle={sheet?.mode === "edit" ? toggleSheetCheckbox : undefined}
-      onStartFocus={sheet?.mode === "edit" ? startFocusFromSheet : undefined}
+      onStartFocus={sheet?.mode === "edit" && sheet.todo?.status !== "done" ? startFocusFromSheet : undefined}
       onDelete={sheet?.mode === "edit" && sheet.todo ? deleteFromSheet : undefined}
     />
   );
@@ -80,7 +80,7 @@ function useShortcuts() {
       if (s.readOnly || !s.authenticated || s.sheet || s.settingsOpen || s.upcomingOpen || !s.flow) return;
       const target = e.target as Element;
       if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
-      const vm = buildModel(s.flow, s.hidden);
+      const vm = buildModel(s.flow, s.hidden, Date.now() + s.clockOffsetMs);
       const key = e.key.toLowerCase();
       if (key === "n") {
         e.preventDefault();
@@ -97,7 +97,7 @@ function useShortcuts() {
       } else if (key === "f") {
         e.preventDefault();
         void switchToFree();
-      } else if (key === "1" || key === "2" || key === "3") {
+      } else if (key === "1" || key === "2" || key === "3" || key === "4") {
         const pick = vm.queue[Number(key) - 1];
         if (pick) {
           e.preventDefault();

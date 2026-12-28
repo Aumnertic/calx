@@ -13,6 +13,7 @@ import {
   weekdayLabel,
 } from "../time";
 import { Chevron, Close } from "./Icons";
+import { useServerNow } from "./Menu";
 import "../upcoming.css";
 
 export type { Occurrence, WorkdayItem };
@@ -25,6 +26,7 @@ export interface UpcomingViewProps {
   todos: Todo[];                 // active todos with due_date / due_at_ms
   todayDate: string;             // YYYY-MM-DD
   timezone: string;
+  nowMs?: number;
   loading?: boolean;
   readOnly?: boolean;
   onSelectTodo?: (todo: Todo) => void;
@@ -104,6 +106,7 @@ function isActiveTodo(t: Todo): boolean {
 
 function overdueDateLabel(date: string, baseDate: string): string {
   const days = diffDays(date, baseDate);
+  if (days <= 0) return "今天";
   if (days === 1) return "昨天";
   if (days === 2) return "前天";
   if (days <= 6) return `${days} 天前`;
@@ -125,14 +128,17 @@ export function UpcomingView({
   todos,
   todayDate,
   timezone,
+  nowMs,
   loading = false,
   readOnly = false,
   onSelectTodo,
 }: UpcomingViewProps) {
   const tz = timezone || "Asia/Shanghai";
+  const serverNow = useServerNow(30_000);
+  const effectiveNow = nowMs ?? serverNow;
   const baseDate = useMemo(
-    () => (DATE_RE.test(todayDate) ? todayDate : localParts(Date.now(), tz).date),
-    [todayDate, tz],
+    () => (DATE_RE.test(todayDate) ? todayDate : localParts(effectiveNow, tz).date),
+    [todayDate, tz, effectiveNow],
   );
 
   const isDesktop = useDesktopLayout();
@@ -265,7 +271,12 @@ export function UpcomingView({
 
       if (!dueDate) continue;
 
-      if (dueDate < baseDate) {
+      const isOverdue =
+        todo.due_at_ms != null
+          ? todo.due_at_ms < effectiveNow
+          : dueDate < baseDate;
+
+      if (isOverdue) {
         overdue.push({ todo, dueDate, dueTime });
       } else if (daySet.has(dueDate)) {
         todosByDay.get(dueDate)!.push({ todo, dueDate, dueTime });
@@ -329,7 +340,7 @@ export function UpcomingView({
       totalScheduledItems: totalItems,
       endDate: end,
     };
-  }, [baseDate, events, todos, tz, workdays]);
+  }, [baseDate, effectiveNow, events, todos, tz, workdays]);
 
   // Reset to today & scroll top when opening
   useEffect(() => {
@@ -426,7 +437,11 @@ export function UpcomingView({
           <span className="up-title">{todo.title}</span>
           {(pri || (mode === "overdue" && dueTime)) && (
             <span className="up-meta">
-              {mode === "overdue" && dueTime && <span className="up-tag" data-tone="warm">{dueTime} 截止</span>}
+              {mode === "overdue" && dueTime && (
+                <span className="up-tag" data-tone="warm">
+                  {dueDate === baseDate ? `${dueTime} 已到期` : `${dueTime} 截止`}
+                </span>
+              )}
               {pri && <span className="up-tag" data-tone={pri.warm ? "warm" : undefined}>{pri.text}</span>}
             </span>
           )}

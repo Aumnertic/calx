@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useCal } from "../store";
 import {
-  completeTodo, deleteTodo, markHabitDone, markHabitSkip, openEditSheet, startFocus, switchToFree,
+  completeTodo, deleteTodo, markHabitDone, markHabitSkip, openEditSheet, reopenTodo, startFocus, switchToFree,
 } from "../actions";
 import { buildModel } from "../model";
 import { taskMeta } from "../copy";
@@ -42,7 +42,9 @@ function rowMenu(todo: Todo, date: string): MenuItem[] {
     else items.push({ label: "今天做过了", icon: <Check />, onSelect: () => void markHabitDone(todo) });
     if (todo.daily_skipped_date === date) items.push({ label: "放回今天", icon: <Reopen />, onSelect: () => void markHabitSkip(todo, false) });
     else if (todo.daily_done_date !== date) items.push({ label: "今天跳过", icon: <Skip />, onSelect: () => void markHabitSkip(todo) });
-  } else if (todo.status !== "done") {
+  } else if (todo.status === "done") {
+    items.push({ label: "重新打开", icon: <Reopen />, onSelect: () => void reopenTodo(todo) });
+  } else {
     items.push({ label: "完成", icon: <Check />, onSelect: () => void completeTodo(todo) });
   }
   items.push({ label: "删除", icon: <Trash />, tone: "danger", onSelect: () => deleteTodo(todo) });
@@ -55,30 +57,48 @@ function Row({ todo, ranked, flow, now, quiet, note, action, rank }: {
   const busy = useCal((s) => s.flowBusy);
   const pending = useCal((s) => s.pending);
   const meta: { text: string; tone?: "warm" }[] = quiet ? (note ? [{ text: note }] : []) : taskMeta(todo, ranked, flow.date, now);
-  const starting = busy && pending?.todoId === todo.id;
-  return (
-    <li className="row" data-quiet={quiet || undefined} data-starting={starting || undefined}>
-      <button
-        type="button"
-        className="row-main"
-        disabled={busy}
-        onClick={() => void startFocus({ todo_id: todo.id })}
-        aria-label={`${action}：${todo.title}`}
-      >
-        {rank !== undefined && (
-          <span className="row-rank" data-rank={rank}>
-            {rank}
+  const completedOneOff = !todo.repeat_rule && todo.status === "done";
+  const starting = !completedOneOff && busy && pending?.todoId === todo.id;
+
+  const content = (
+    <>
+      {rank !== undefined && (
+        <span className="row-rank" data-rank={rank}>
+          {rank}
+        </span>
+      )}
+      <span className="row-text">
+        <span className="row-title">{todo.title}</span>
+        {meta.length > 0 && (
+          <span className="row-meta">
+            {meta.map((p, i) => <span key={i} data-tone={p.tone}>{p.text}</span>)}
           </span>
         )}
-        <span className="row-text">
-          <span className="row-title">{todo.title}</span>
-          {meta.length > 0 && (
-            <span className="row-meta">
-              {meta.map((p, i) => <span key={i} data-tone={p.tone}>{p.text}</span>)}
-            </span>
-          )}
-        </span>
-      </button>
+      </span>
+    </>
+  );
+
+  return (
+    <li className="row" data-quiet={quiet || undefined} data-done={completedOneOff || undefined} data-starting={starting || undefined}>
+      {completedOneOff ? (
+        <div
+          className="row-main"
+          aria-label={`${todo.title}，${note ?? "今天已完成"}`}
+          style={{ cursor: "default", background: "transparent", transform: "none" }}
+        >
+          {content}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="row-main"
+          disabled={busy}
+          onClick={() => void startFocus({ todo_id: todo.id })}
+          aria-label={`${action}：${todo.title}`}
+        >
+          {content}
+        </button>
+      )}
       <MenuButton label={`「${todo.title}」的更多操作`} items={rowMenu(todo, flow.date)} className="row-more" />
     </li>
   );
@@ -113,7 +133,7 @@ export function Queue({ flow }: { flow: FlowSnapshot }) {
   const hidden = useCal((s) => s.hidden);
   const now = useServerNow(30_000);
   const [expanded, setExpanded] = useState(false);
-  const vm = buildModel(flow, hidden);
+  const vm = buildModel(flow, hidden, now);
   const { mode, queue } = vm;
 
   // Always show the Top 4 ranked candidates from queue[0] so the user chooses based on real energy/mood.

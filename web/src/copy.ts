@@ -1,6 +1,7 @@
 /* Plain-language copy: everything the user reads about time and tasks goes through here. */
 import type { CalEvent, FlowSnapshot, FocusSessionView, RankedTodo, Todo } from "./types";
 import { addDays, localParts, weekdayLabel, monthOf, dayOfMonth } from "./time";
+import { resolveLiveEvents } from "./model";
 
 /** 42:17 · 1:42:17 — the running clock. */
 export function fmtClock(totalSecs: number) {
@@ -114,11 +115,13 @@ export function taskMeta(todo: Todo, ranked: RankedTodo | null, today: string, n
 
 /** "距「组会」还有 35 分钟" / "「组会」进行中，到 11:30" / null */
 export function wallLine(flow: FlowSnapshot, nowMs: number) {
-  if (flow.active_event) {
-    return `「${flow.active_event.title}」进行中，到 ${hhmm(flow.active_event.end_at_ms)}`;
+  const { activeEvent, nextFixedEvent } = resolveLiveEvents(flow, nowMs);
+  if (activeEvent) {
+    return `「${activeEvent.title}」进行中，到 ${hhmm(activeEvent.end_at_ms)}`;
   }
-  const next = flow.next_fixed_event?.occurrence;
-  if (next) return `距「${next.title}」还有 ${fmtSpan((next.start_at_ms - nowMs) / 60_000)}`;
+  if (nextFixedEvent) {
+    return `距「${nextFixedEvent.title}」还有 ${fmtSpan((nextFixedEvent.start_at_ms - nowMs) / 60_000)}`;
+  }
   return null;
 }
 

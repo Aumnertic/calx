@@ -146,31 +146,53 @@
 
 /* ── Hard-event interruption strip (calm, unmistakable, never force-stops) ── */
 .now.now-stream .now-interrupt {
+  position: relative;
+  overflow: hidden;
   margin-top: 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 12px;
-  padding: 11px 12px 11px 14px;
+  padding: 11px 12px 11px 15px;
   border-radius: 13px;
   background: color-mix(in srgb, var(--wall) 11%, var(--page));
-  box-shadow: inset 3px 0 0 var(--wall), inset 0 0 0 1px color-mix(in srgb, var(--wall) 32%, var(--edge));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wall) 32%, var(--edge));
+}
+
+.now.now-stream .now-interrupt::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--wall);
+  pointer-events: none;
 }
 
 .now.now-stream .now-interrupt[data-kind="soon"] {
   background: color-mix(in srgb, var(--wall) 6%, var(--page));
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--wall) 62%, transparent), inset 0 0 0 1px var(--edge);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.now.now-stream .now-interrupt[data-kind="soon"]::before {
+  width: 2px;
+  background: color-mix(in srgb, var(--wall) 62%, transparent);
 }
 
 :root[data-theme="light"] .now.now-stream .now-interrupt {
   background: color-mix(in srgb, var(--wall) 8%, var(--elevated));
-  box-shadow: inset 3px 0 0 var(--wall), inset 0 0 0 1px color-mix(in srgb, var(--wall) 28%, var(--border)), var(--shadow-btn);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wall) 28%, var(--border)), var(--shadow-btn);
 }
 
 :root[data-theme="light"] .now.now-stream .now-interrupt[data-kind="soon"] {
   background: color-mix(in srgb, var(--wall) 4%, var(--elevated));
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--wall) 56%, transparent), inset 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+:root[data-theme="light"] .now.now-stream .now-interrupt[data-kind="soon"]::before {
+  background: color-mix(in srgb, var(--wall) 56%, transparent);
 }
 
 .now.now-stream .now-interrupt-info {
@@ -200,6 +222,12 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.now.now-stream .now-interrupt-span::before {
+  content: "·";
+  margin: 0 5px 0 6px;
+  color: var(--dim);
 }
 
 .now.now-stream .now-interrupt-btn {
@@ -266,6 +294,40 @@
 .now.now-stream .now-empty-action:hover:not(:disabled) {
   background: var(--surface-btn-hover);
   color: var(--title);
+}
+
+/* ── Mobile touch targets & clean wrapped interruption copy ─────────────── */
+@media (max-width: 640px) {
+  .now.now-stream .now-inline-done {
+    min-height: 44px;
+    height: auto;
+    padding: 0 15px;
+  }
+
+  .now.now-stream .now-interrupt {
+    padding: 10px 10px 10px 14px;
+  }
+
+  .now.now-stream .now-interrupt-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .now.now-stream .now-interrupt-span {
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  .now.now-stream .now-interrupt-span::before {
+    content: none;
+  }
+
+  .now.now-stream .now-interrupt-btn {
+    min-height: 48px;
+    height: auto;
+    padding: 0 16px;
+  }
 }
 
 /* ── Desktop typography & rhythm ─────────────────────────────────────────── */

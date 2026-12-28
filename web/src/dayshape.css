@@ -1,15 +1,22 @@
-/* ── DayShape — Calx 3.0 Warm-Paper Editorial Timeline ──────────────────────────
+/* ── DayShape — Calx 3.0 Truthful Dual-Lane Editorial Timeline ──────────────────
  * Scoped under `.day.day-timeline` so every rule cleanly supersedes legacy
  * `.day`/`.spine`/`.ribbon` rules in styles.css regardless of import order.
+ *
+ * Architectural model:
+ *   • Left lane  (58%) — `实际` (Reality: FocusSession working & resting, strictly <= now)
+ *   • Right lane (42%) — `日程` (Plan: confirmed span CalEvent walls across the day)
+ *   • Event-free days  — auto-collapses to solo 100% Reality (`data-layout="solo"`)
  *
  * Distinct 3-hue editorial triad across Dark & Light modes:
  *   • Focus (working)     — Botanical Sage Green (~155°)
  *   • Fixed events (wall) — Slate Indigo / Violet-Blue (~244°)
- *   • Long rest (>=15m)   — Warm Amber / Sand (~35°)
+ *   • Rest (resting)      — Warm Amber / Sand (~35°)
  */
 
 .day.day-timeline {
   --ds-grid: color-mix(in srgb, var(--edge) 74%, transparent);
+  --ds-axis: color-mix(in srgb, var(--edge) 92%, transparent);
+  --ds-lane-divider: color-mix(in srgb, var(--edge) 55%, transparent);
   --ds-hour-ink: var(--dim);
 
   /* Focus (working) — Dark Mode: Botanical Sage Green on obsidian warm paper */
@@ -30,7 +37,7 @@
   --ds-work-cur-dot-halo: color-mix(in srgb, #7ce0b7 30%, transparent);
   --ds-work-cur-ink: #f0faf5;
 
-  /* Long rest (>= 15 min) — Dark Mode: Warm Amber / Sand */
+  /* Rest — Dark Mode: Warm Amber / Sand */
   --ds-rest-hue: #dfa455;
   --ds-rest-bg: color-mix(in srgb, var(--ds-rest-hue) 17%, var(--page));
   --ds-rest-bg-hover: color-mix(in srgb, var(--ds-rest-hue) 23%, var(--page));
@@ -58,6 +65,10 @@
   --ds-wall-ink: #eef0ff;
   --ds-wall-meta: #b5b8de;
 
+  /* Live Plan wall internal elapsed top wash & hairline (strictly behind card text) */
+  --ds-wall-elapsed-bg: color-mix(in srgb, #7f84de 16%, transparent);
+  --ds-wall-elapsed-rule: color-mix(in srgb, #a8acf8 52%, transparent);
+
   /* Past completed fixed events — quieter indigo, unmistakably distinct from upcoming & sage */
   --ds-wall-past-bg: color-mix(in srgb, #7a7fd6 13%, var(--page));
   --ds-wall-past-bg-hover: color-mix(in srgb, #7a7fd6 18%, var(--page));
@@ -67,7 +78,7 @@
   --ds-wall-past-ink: #c5c8df;
   --ds-wall-past-meta: #8f93b0;
 
-  /* Crisp green focus indicator tag inside a Slate Indigo wall */
+  /* Explicit event_id-linked indicator inside a Slate Indigo wall */
   --ds-wall-focus-dot: #65c49c;
   --ds-wall-focus-ink: #7ed1ae;
 
@@ -82,9 +93,14 @@
   --ds-gap-border: color-mix(in srgb, var(--border) 82%, transparent);
   --ds-gap-ink: var(--muted);
 
-  /* Current time rule */
+  /* Layered `now` frontier, floating anchor pill & scrollbar */
   --ds-now-line: var(--title);
-  --ds-now-ink: var(--title);
+  --ds-now-pill-bg: var(--title);
+  --ds-now-pill-ink: var(--paper);
+  --ds-now-plan-line: color-mix(in srgb, var(--title) 34%, transparent);
+  --ds-callout-shadow: 0 3px 10px rgba(0, 0, 0, .34);
+  --ds-scroll-thumb: color-mix(in srgb, var(--ink) 16%, transparent);
+  --ds-scroll-thumb-hover: color-mix(in srgb, var(--ink) 28%, transparent);
 
   margin-top: 26px;
   user-select: none;
@@ -95,6 +111,8 @@
 
 :root[data-theme="light"] .day.day-timeline {
   --ds-grid: color-mix(in srgb, var(--edge) 86%, transparent);
+  --ds-axis: color-mix(in srgb, var(--edge) 95%, transparent);
+  --ds-lane-divider: color-mix(in srgb, var(--edge) 68%, transparent);
   --ds-hour-ink: var(--dim);
 
   /* Focus (working) — Light Mode: Botanical Sage Green on warm parchment */
@@ -115,7 +133,7 @@
   --ds-work-cur-dot-halo: color-mix(in srgb, #187a56 26%, transparent);
   --ds-work-cur-ink: #102e23;
 
-  /* Long rest (>= 15 min) — Light Mode: Warm Amber / Sand */
+  /* Rest — Light Mode: Warm Amber / Sand */
   --ds-rest-hue: #cf8224;
   --ds-rest-bg: color-mix(in srgb, #d4892a 17%, #fdfaf3);
   --ds-rest-bg-hover: color-mix(in srgb, #d4892a 23%, #fdfaf3);
@@ -143,6 +161,10 @@
   --ds-wall-ink: #202348;
   --ds-wall-meta: #494e7a;
 
+  /* Live Plan wall internal elapsed top wash & hairline (Light) */
+  --ds-wall-elapsed-bg: color-mix(in srgb, #5056ba 11%, transparent);
+  --ds-wall-elapsed-rule: color-mix(in srgb, #464cb3 42%, transparent);
+
   /* Past completed fixed events — softer, calmer indigo still clearly separate from sage green */
   --ds-wall-past-bg: color-mix(in srgb, #5b60b2 10%, #f7f7fb);
   --ds-wall-past-bg-hover: color-mix(in srgb, #5b60b2 14%, #f7f7fb);
@@ -152,7 +174,7 @@
   --ds-wall-past-ink: #3c3f60;
   --ds-wall-past-meta: #646888;
 
-  /* Crisp green focus indicator tag inside a Slate Indigo wall */
+  /* Explicit event_id-linked indicator inside a Slate Indigo wall */
   --ds-wall-focus-dot: #23825f;
   --ds-wall-focus-ink: #217354;
 
@@ -166,6 +188,15 @@
   --ds-gap-bg: color-mix(in srgb, var(--page) 68%, transparent);
   --ds-gap-border: color-mix(in srgb, var(--border) 92%, transparent);
   --ds-gap-ink: var(--muted);
+
+  /* Layered `now` frontier, floating anchor pill & scrollbar (Light) */
+  --ds-now-line: var(--title);
+  --ds-now-pill-bg: var(--title);
+  --ds-now-pill-ink: var(--paper);
+  --ds-now-plan-line: color-mix(in srgb, var(--title) 28%, transparent);
+  --ds-callout-shadow: 0 2px 8px rgba(35, 36, 31, .10);
+  --ds-scroll-thumb: color-mix(in srgb, var(--ink) 14%, transparent);
+  --ds-scroll-thumb-hover: color-mix(in srgb, var(--ink) 26%, transparent);
 }
 
 .day.day-timeline * {
@@ -173,7 +204,7 @@
   -webkit-user-select: none;
 }
 
-/* ── Quiet editorial legend ───────────────────────────── */
+/* ── Quiet editorial legend & lane-aligned column header ── */
 .day.day-timeline .ds-legend {
   display: flex;
   align-items: center;
@@ -184,10 +215,25 @@
   letter-spacing: 0.01em;
 }
 
+.day.day-timeline .ds-legend-lane {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.day.day-timeline .ds-lane-title {
+  display: none;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+}
+
 .day.day-timeline .ds-legend-item {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
 }
 
 .day.day-timeline .ds-legend-item i {
@@ -209,50 +255,123 @@
   background: var(--ds-rest-rail);
 }
 
-/* ── Mobile horizontal ribbon ─────────────────────────── */
+/* ── Mobile Dual-Track Horizontal Ribbon (< 960px) ──────── */
+.day.day-timeline .ribbon-wrap {
+  margin-top: 6px;
+}
+
+.day.day-timeline .ribbon-now-track {
+  position: relative;
+  height: 17px;
+  margin-bottom: 3px;
+}
+
+.day.day-timeline[data-layout="dual"] .ribbon-now-track {
+  margin-left: 32px;
+}
+
+.day.day-timeline .ribbon-now-pill {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--ds-now-pill-bg);
+  color: var(--ds-now-pill-ink);
+  font: 600 10px/16px var(--num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .day.day-timeline .ribbon {
   position: relative;
-  height: 36px;
-  margin-top: 8px;
+  height: auto;
+  margin-top: 0;
   border-radius: 10px;
   background: var(--page);
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--edge);
+  display: flex;
+  flex-direction: column;
+}
+
+.day.day-timeline .rb-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 22px;
+}
+
+.day.day-timeline[data-layout="solo"] .rb-row {
+  height: 28px;
+}
+
+.day.day-timeline .rb-row + .rb-row {
+  border-top: 1px solid var(--edge);
+}
+
+.day.day-timeline .rb-lane-lbl {
+  width: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 10px/1 var(--sans);
+  color: var(--dim);
+  background: color-mix(in srgb, var(--paper) 46%, var(--page));
+  border-right: 1px solid var(--edge);
+}
+
+.day.day-timeline .rb-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .day.day-timeline .ribbon-past {
   position: absolute;
   inset: 0 auto 0 0;
   background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+  pointer-events: none;
+}
+
+.day.day-timeline .ribbon-past--plan {
+  background: color-mix(in srgb, var(--ink) 2.2%, transparent);
 }
 
 .day.day-timeline .rb {
   position: absolute;
-  top: 7px;
-  bottom: 7px;
+  top: 4px;
+  bottom: 4px;
   border-radius: 3px;
   background: var(--ds-rb-work);
   opacity: 1;
 }
 
+.day.day-timeline[data-layout="solo"] .rb {
+  top: 6px;
+  bottom: 6px;
+}
+
 .day.day-timeline .rb[data-current] {
-  top: 5px;
-  bottom: 5px;
+  top: 3px;
+  bottom: 3px;
   background: var(--ds-rb-work-cur);
   box-shadow: 0 0 0 1px var(--paper);
   z-index: 2;
 }
 
+.day.day-timeline[data-layout="solo"] .rb[data-current] {
+  top: 4px;
+  bottom: 4px;
+}
+
 .day.day-timeline .rb[data-kind="resting"] {
-  top: 7px;
-  bottom: 7px;
-  border-radius: 3px;
   background: var(--ds-rb-rest);
 }
 
 .day.day-timeline .rb[data-kind="resting"][data-current] {
-  top: 5px;
-  bottom: 5px;
   background: var(--ds-rb-rest-cur);
   box-shadow: 0 0 0 1px var(--paper);
   z-index: 2;
@@ -260,9 +379,10 @@
 
 .day.day-timeline .rb-wall {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  border-radius: 5px;
+  top: 3px;
+  bottom: 3px;
+  z-index: 2;
+  border-radius: 4px;
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--ds-wall-border);
   background:
@@ -289,7 +409,7 @@
     var(--ds-wall-past-bg);
 }
 
-/* Crisp bottom focus indicator bar inside a wall — never washes the Slate Indigo card green */
+/* Explicit event_id-linked emerald bottom bar inside mobile Plan wall */
 .day.day-timeline .rb-wall-focus {
   position: absolute;
   bottom: 1px;
@@ -311,6 +431,14 @@
   margin-left: -0.75px;
   z-index: 4;
   background: var(--ds-now-line);
+  pointer-events: none;
+}
+
+.day.day-timeline .rb-now--plan {
+  z-index: 1;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--ds-now-plan-line);
 }
 
 .day.day-timeline .ribbon-ticks {
@@ -320,6 +448,10 @@
   font: 11px/18px var(--num);
   color: var(--ds-hour-ink);
   font-variant-numeric: tabular-nums;
+}
+
+.day.day-timeline[data-layout="dual"] .ribbon-ticks {
+  margin-left: 32px;
 }
 
 .day.day-timeline .ribbon-ticks span {
@@ -335,13 +467,81 @@
   transform: translateX(-100%);
 }
 
-/* ── Desktop vertical spine ───────────────────────────── */
-.day.day-timeline .spine {
+/* ── Desktop & Read-Only Scrollable Dual-Lane Spine ─────── */
+.day.day-timeline .spine-scroll {
   display: none;
-  position: relative;
   flex: 1;
-  min-height: 320px;
-  margin: 12px 0 14px 48px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-scroll-thumb) transparent;
+  overscroll-behavior: contain;
+  padding: 12px 2px 42px 0;
+  box-sizing: border-box;
+}
+
+.day.day-timeline .spine-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.day.day-timeline .spine-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.day.day-timeline .spine-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--ds-scroll-thumb);
+}
+
+.day.day-timeline .spine-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--ds-scroll-thumb-hover);
+}
+
+.day.day-timeline .spine-scroll[data-fade-top]:not([data-fade-bottom]) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+}
+
+.day.day-timeline .spine-scroll[data-fade-bottom]:not([data-fade-top]) {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+}
+
+.day.day-timeline .spine-scroll[data-fade-top][data-fade-bottom] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 16px), transparent 100%);
+}
+
+.day.day-timeline .spine {
+  display: block;
+  position: relative;
+  margin: 0 0 0 52px;
+  min-height: calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px));
+  height: max(100%, calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px)));
+}
+
+/* Layer 1: Structural guides (vertical axis, lane divider, hour gridlines, Plan `now` dashed line) */
+.day.day-timeline .sp-axis {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 1;
+  border-left: 1px solid var(--ds-axis);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-lane-divider {
+  position: absolute;
+  left: calc(6px + (100% - 14px) * 0.56 + 4px);
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 1;
+  border-left: 1px solid var(--ds-lane-divider);
+  pointer-events: none;
 }
 
 .day.day-timeline .sp-hour {
@@ -349,14 +549,16 @@
   left: 0;
   right: 0;
   height: 0;
+  z-index: 1;
   border-top: 1px solid var(--ds-grid);
   pointer-events: none;
 }
 
 .day.day-timeline .sp-hour span {
   position: absolute;
-  left: -48px;
-  top: -8px;
+  left: -52px;
+  top: 0;
+  transform: translateY(-50%);
   width: 40px;
   text-align: right;
   font: 11px/16px var(--num);
@@ -364,22 +566,37 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Focus & long-rest (>=15 min) blocks — uniform full-width editorial cards with crisp left rail */
+.day.day-timeline .sp-now-plan-track {
+  position: absolute;
+  left: calc(6px + (100% - 14px) * 0.56 + 4px);
+  right: 0;
+  height: 0;
+  z-index: 1;
+  border-top: 1px dashed var(--ds-now-plan-line);
+  pointer-events: none;
+}
+
+/* Layer 2: Reality blocks (`实际` lane: 56% width in dual mode, 100% in solo mode) */
 .day.day-timeline .sp-blk {
   position: absolute;
-  left: 8px;
-  right: 0;
-  z-index: 1;
-  padding: 0 9px 0 11px;
+  left: 6px;
+  right: auto;
+  width: calc((100% - 14px) * 0.56);
+  z-index: 2;
+  padding: 0 7px 0 9px;
   border-radius: 2px 6px 6px 2px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1px;
   background: var(--ds-work-bg);
   box-shadow: inset 0 0 0 1px var(--ds-work-border);
   transition: background-color .15s ease, box-shadow .15s ease;
+}
+
+.day.day-timeline[data-layout="solo"] .sp-blk {
+  width: calc(100% - 6px);
+  padding: 0 9px 0 11px;
 }
 
 .day.day-timeline .sp-blk::before {
@@ -389,7 +606,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  z-index: 2;
+  z-index: 3;
   background: var(--ds-work-rail);
   pointer-events: none;
 }
@@ -400,11 +617,15 @@
 
 .day.day-timeline .sp-blk[data-size="tall"] {
   justify-content: flex-start;
+  padding: 4px 7px 3px 9px;
+}
+
+.day.day-timeline[data-layout="solo"] .sp-blk[data-size="tall"] {
   padding: 4px 9px 3px 11px;
 }
 
 .day.day-timeline .sp-blk[data-size="compact"] {
-  padding: 0 8px 0 10px;
+  padding: 0 6px 0 8px;
 }
 
 .day.day-timeline .sp-blk[data-size="micro"] {
@@ -412,10 +633,19 @@
   border-radius: 2px 4px 4px 2px;
 }
 
+.day.day-timeline .sp-blk-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
 .day.day-timeline .sp-lbl-row {
   position: relative;
-  z-index: 1;
-  display: inline-flex;
+  z-index: 2;
+  display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
@@ -432,10 +662,8 @@
 }
 
 .day.day-timeline .sp-blk .sp-lbl {
-  position: relative;
-  z-index: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 15px;
   font-weight: 500;
   color: var(--ds-work-ink);
@@ -445,14 +673,12 @@
 }
 
 .day.day-timeline .sp-blk[data-size="compact"] .sp-lbl {
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 12px;
 }
 
 .day.day-timeline .sp-blk .sp-tm {
-  position: relative;
-  z-index: 1;
-  font: 10.5px/13px var(--num);
+  font: 10px/13px var(--num);
   color: var(--ds-work-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -463,7 +689,7 @@
 /* Current live active focus block — richer fill + crisp accent border + live dot */
 .day.day-timeline .sp-blk[data-current] {
   z-index: 3;
-  border-radius: 2px 6px 3px 2px;
+  border-radius: 2px 6px 2px 2px;
   background: var(--ds-work-cur-bg);
   box-shadow: inset 0 0 0 1.5px var(--ds-work-cur-border);
 }
@@ -482,7 +708,7 @@
   font-weight: 600;
 }
 
-/* Long rest blocks (>= 15 min) — full-width Warm Amber / Sand */
+/* Rest blocks — Warm Amber / Sand (active short rests always shown too) */
 .day.day-timeline .sp-blk[data-kind="resting"] {
   background: var(--ds-rest-bg);
   box-shadow: inset 0 0 0 1px var(--ds-rest-border);
@@ -508,7 +734,7 @@
   z-index: 3;
   background: var(--ds-rest-cur-bg);
   box-shadow: inset 0 0 0 1.5px var(--ds-rest-cur-border);
-  border-radius: 2px 6px 3px 2px;
+  border-radius: 2px 6px 2px 2px;
 }
 
 .day.day-timeline .sp-blk[data-kind="resting"][data-current]:hover {
@@ -530,19 +756,19 @@
   box-shadow: 0 0 0 2.5px var(--ds-rest-cur-dot-halo);
 }
 
-/* Fixed calendar events (walls) — Slate Indigo / Violet-Blue single card */
+/* Layer 2: Fixed calendar events (`日程` right 44% lane) */
 .day.day-timeline .sp-wall {
   position: absolute;
-  left: 8px;
-  right: 0;
+  left: calc(14px + (100% - 14px) * 0.56);
+  width: calc((100% - 14px) * 0.44);
+  right: auto;
   z-index: 2;
-  padding: 5px 9px 4px 11px;
+  padding: 4px 6px 3px 8px;
   border-radius: 2px 6px 6px 2px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 2px;
   opacity: 1;
   box-shadow: inset 0 0 0 1px var(--ds-wall-border);
   background:
@@ -562,7 +788,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  z-index: 2;
+  z-index: 3;
   background: var(--ds-wall-rail);
   pointer-events: none;
 }
@@ -578,7 +804,7 @@
 }
 
 .day.day-timeline .sp-wall[data-live] {
-  z-index: 3;
+  z-index: 2;
   box-shadow: inset 0 0 0 1.5px var(--ds-wall-live-border);
 }
 
@@ -612,30 +838,119 @@
   background: var(--ds-wall-past-rail);
 }
 
+/* Soft internal elapsed top wash (no horizontal line across text) + rail-pinned `now` notch */
+.day.day-timeline .sp-wall-elapsed {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 1;
+  background: linear-gradient(
+    to bottom,
+    var(--ds-wall-elapsed-bg) 0%,
+    var(--ds-wall-elapsed-bg) calc(100% - 4px),
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-wall-now-notch {
+  position: absolute;
+  left: 0;
+  width: 3.5px;
+  height: 2px;
+  transform: translateY(-50%);
+  z-index: 4;
+  background: var(--ds-now-line);
+  pointer-events: none;
+}
+
+/* Quiet inner-left emerald connector bar ONLY for explicitly event_id-linked sessions */
+.day.day-timeline .sp-wall-link-slice {
+  position: absolute;
+  left: 3px;
+  width: 2px;
+  z-index: 2;
+  border-radius: 0 1px 1px 0;
+  background: var(--ds-wall-focus-dot);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-wall-link-slice[data-current] {
+  background: var(--ds-work-cur-dot);
+}
+
+.day.day-timeline .sp-wall[data-linked] {
+  padding-left: 10px;
+}
+
+.day.day-timeline .sp-wall[data-size="mid"] {
+  justify-content: center;
+  padding: 2px 6px 2px 8px;
+}
+
+.day.day-timeline .sp-wall[data-linked][data-size="mid"] {
+  padding-left: 10px;
+}
+
 .day.day-timeline .sp-wall[data-size="normal"] {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 9px 0 11px;
+  justify-content: center;
+  padding: 0 6px 0 8px;
+}
+
+.day.day-timeline .sp-wall[data-linked][data-size="normal"] {
+  padding-left: 10px;
 }
 
 .day.day-timeline .sp-wall[data-size="compact"] {
   justify-content: center;
-  padding: 0 8px 0 10px;
+  padding: 0 5px 0 8px;
+}
+
+.day.day-timeline .sp-wall[data-linked][data-size="compact"] {
+  padding-left: 10px;
+}
+
+.day.day-timeline .sp-wall[data-multi] {
+  padding-left: 6px;
+  padding-right: 4px;
+}
+
+.day.day-timeline .sp-wall[data-multi][data-linked] {
+  padding-left: 8px;
+}
+
+.day.day-timeline .sp-wall[data-size="micro"] {
+  padding: 0;
+  border-radius: 2px 4px 4px 2px;
+}
+
+/* Card body strictly above internal elapsed wash (z-index: 2 > 1) */
+.day.day-timeline .sp-wall-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  min-width: 0;
+}
+
+.day.day-timeline .sp-wall[data-size="mid"] .sp-wall-body {
+  gap: 0.5px;
 }
 
 .day.day-timeline .sp-wall .sp-lbl {
-  position: relative;
-  z-index: 1;
   min-width: 0;
-  font-size: 12px;
-  line-height: 15px;
+  font-size: 11.5px;
+  line-height: 14.5px;
   font-weight: 600;
   color: var(--ds-wall-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.day.day-timeline .sp-wall[data-size="mid"] .sp-lbl {
+  font-size: 11px;
+  line-height: 13px;
 }
 
 .day.day-timeline .sp-wall[data-past] .sp-lbl {
@@ -644,40 +959,48 @@
 }
 
 .day.day-timeline .sp-wall[data-size="compact"] .sp-lbl {
-  font-size: 11px;
-  line-height: 13px;
+  font-size: 10.5px;
+  line-height: 12px;
+}
+
+.day.day-timeline .sp-wall-inline-row {
+  justify-content: space-between;
+  gap: 4px;
 }
 
 .day.day-timeline .sp-wall-meta {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 1px 4px;
   min-width: 0;
-  flex-shrink: 0;
+}
+
+.day.day-timeline .sp-wall[data-multi] .sp-wall-meta {
+  flex-wrap: nowrap;
 }
 
 .day.day-timeline .sp-wall .sp-tm {
-  font: 11px/14px var(--num);
+  min-width: 0;
+  max-width: 100%;
+  font: 9.5px/12.5px var(--num);
   color: var(--ds-wall-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .day.day-timeline .sp-wall[data-past] .sp-tm {
   color: var(--ds-wall-past-meta);
 }
 
-.day.day-timeline .sp-wall[data-size="normal"] .sp-tm {
-  font-size: 10.5px;
-}
-
 .day.day-timeline .sp-wall-focus-tag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font: 500 10.5px/14px var(--sans);
+  gap: 3px;
+  flex: none;
+  font: 500 9.5px/12.5px var(--sans);
   color: var(--ds-wall-focus-ink);
   white-space: nowrap;
 }
@@ -686,9 +1009,14 @@
   font-weight: 600;
 }
 
+.day.day-timeline .sp-wall-focus-tag--inline {
+  font-size: 9.5px;
+  line-height: 12px;
+}
+
 .day.day-timeline .sp-wall-dot {
-  width: 5.5px;
-  height: 5.5px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   flex: none;
   background: var(--ds-wall-focus-dot);
@@ -699,11 +1027,12 @@
   box-shadow: 0 0 0 2.5px var(--ds-work-cur-dot-halo);
 }
 
-/* Upcoming open gap — calm editorial indicator with zero border punch-out */
+/* Upcoming open gap — sits cleanly in Plan lane (dual) or full width (solo) */
 .day.day-timeline .sp-gap {
   position: absolute;
-  left: 8px;
-  right: 0;
+  left: calc(14px + (100% - 14px) * 0.56);
+  width: calc((100% - 14px) * 0.44);
+  right: auto;
   z-index: 1;
   margin-top: 0;
   max-height: none;
@@ -713,14 +1042,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
+  padding: 0 6px;
   pointer-events: none;
+}
+
+.day.day-timeline[data-layout="solo"] .sp-gap {
+  left: 6px;
+  width: calc(100% - 6px);
+  padding: 0 10px;
 }
 
 .day.day-timeline .sp-gap span {
   padding: 0;
   background: transparent;
-  font: 500 11px/1 var(--sans);
+  font: 500 10.5px/1 var(--sans);
   letter-spacing: 0.02em;
   color: var(--ds-gap-ink);
   white-space: nowrap;
@@ -731,8 +1066,8 @@
 .day.day-timeline .sp-gap[data-compact] {
   border: 0;
   background: transparent;
-  gap: 8px;
-  padding: 0 4px;
+  gap: 6px;
+  padding: 0 2px;
 }
 
 .day.day-timeline .sp-gap[data-compact]::before,
@@ -743,60 +1078,181 @@
   border-top: 1px dashed var(--ds-gap-border);
 }
 
-/* Current time hairline & dot */
+/* Layer 5: Floating single-line Live Anchor Pill (only rendered when live Reality bar < 17px) */
+.day.day-timeline .sp-live-callout {
+  position: absolute;
+  left: 6px;
+  width: fit-content;
+  max-width: calc((100% - 14px) * 0.56);
+  z-index: 5;
+  padding: 3px 8px 3px 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+  background: var(--paper);
+  border: 1px solid var(--ds-work-cur-border);
+  box-shadow: var(--ds-callout-shadow);
+  overflow: visible;
+}
+
+.day.day-timeline[data-layout="solo"] .sp-live-callout {
+  max-width: calc(100% - 6px);
+}
+
+/* Subtle vertical stem tying the floating pill cleanly up to the `now` frontier */
+.day.day-timeline .sp-live-callout::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: -6px;
+  width: 1.5px;
+  height: 6px;
+  background: var(--ds-work-cur-border);
+  pointer-events: none;
+}
+
+.day.day-timeline .sp-live-callout .sp-lbl {
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--ds-work-cur-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day.day-timeline .sp-live-callout .sp-tm {
+  flex: none;
+  font: 10px/14px var(--num);
+  color: var(--ds-work-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.day.day-timeline .sp-live-callout[data-kind="resting"] {
+  border-color: var(--ds-rest-cur-border);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="resting"]::before {
+  background: var(--ds-rest-cur-border);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="resting"] .sp-lbl {
+  color: var(--ds-rest-cur-ink);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="resting"] .sp-tm {
+  color: var(--ds-rest-meta);
+}
+
+.day.day-timeline .sp-live-callout[data-kind="resting"] .sp-live-dot {
+  background: var(--ds-rest-cur-dot);
+  box-shadow: 0 0 0 2.5px var(--ds-rest-cur-dot-halo);
+}
+
+/* Layer 6: Layered `now` frontier — inverted pill + clear gap + axis dot + Reality-only frontier */
 .day.day-timeline .sp-now {
   position: absolute;
-  left: -4px;
+  left: 0;
   right: 0;
-  z-index: 4;
   height: 0;
-  border-top: 1.5px solid var(--ds-now-line);
+  z-index: 6;
+  border-top: 0;
   pointer-events: none;
 }
 
 .day.day-timeline .sp-now::before {
-  content: "";
+  display: none;
+}
+
+.day.day-timeline .sp-now-pill {
   position: absolute;
-  left: -4px;
-  top: -4.25px;
+  left: -52px;
+  top: 0;
+  transform: translateY(-50%);
+  width: 40px;
+  padding: 1px 0;
+  border-radius: 4px;
+  text-align: center;
+  font: 600 10.5px/15px var(--num);
+  color: var(--ds-now-pill-ink);
+  background: var(--ds-now-pill-bg);
+  font-variant-numeric: tabular-nums;
+}
+
+.day.day-timeline .sp-now-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
   width: 7px;
   height: 7px;
+  padding: 0;
   border-radius: 50%;
   background: var(--ds-now-line);
   box-shadow: 0 0 0 2px var(--paper);
 }
 
-.day.day-timeline .sp-now span {
+.day.day-timeline .sp-now-frontier {
   position: absolute;
-  left: -44px;
-  top: -8.5px;
-  width: 40px;
-  padding: 0 2px 0 0;
-  text-align: right;
-  font: 600 11px/16px var(--num);
-  color: var(--ds-now-ink);
-  background: var(--paper);
-  font-variant-numeric: tabular-nums;
+  left: 0;
+  top: -0.75px;
+  width: calc(6px + (100% - 14px) * 0.56);
+  height: 0;
+  padding: 0;
+  background: transparent;
+  border-top: 1.5px solid var(--ds-now-line);
 }
 
-/* Read-only share page (mobile shows spine directly) */
+.day.day-timeline[data-layout="solo"] .sp-now-frontier {
+  width: 100%;
+}
+
+/* Read-only share page (mobile shows scrollable vertical dual-lane spine directly) */
 .app[data-readonly] .day.day-timeline {
   margin-top: 8px;
 }
 
-.app[data-readonly] .day.day-timeline .spine {
-  display: block;
-  height: max(420px, 62vh);
-  flex: none;
-  margin-bottom: 18px;
-}
-
+.app[data-readonly] .day.day-timeline .ribbon-wrap,
 .app[data-readonly] .day.day-timeline .ribbon,
 .app[data-readonly] .day.day-timeline .ribbon-ticks {
   display: none;
 }
 
-/* Desktop sticky sidebar */
+.app[data-readonly] .day.day-timeline .ds-legend {
+  margin-left: 52px;
+  padding: 2px 2px 0 6px;
+  gap: 0;
+}
+
+.app[data-readonly] .day.day-timeline[data-layout="dual"] .ds-legend {
+  display: grid;
+  grid-template-columns: 56fr 44fr;
+  column-gap: 8px;
+}
+
+.app[data-readonly] .day.day-timeline .ds-lane-title {
+  display: inline;
+}
+
+.app[data-readonly] .day.day-timeline .spine-scroll {
+  display: block;
+  height: max(420px, 62vh);
+  flex: none;
+  margin-top: 4px;
+}
+
+.app[data-readonly] .day.day-timeline .spine {
+  display: block;
+  margin: 0 0 0 52px;
+  flex: none;
+  min-height: calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px));
+  height: max(100%, calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px)));
+}
+
+/* Desktop sticky sidebar (>= 960px) */
 @media (min-width: 960px) {
   .day.day-timeline {
     margin-top: 0;
@@ -807,16 +1263,48 @@
     padding-bottom: 4px;
   }
 
+  .day.day-timeline .ribbon-wrap,
   .day.day-timeline .ribbon,
   .day.day-timeline .ribbon-ticks {
     display: none;
   }
 
-  .day.day-timeline .spine,
-  .app[data-readonly] .day.day-timeline .spine {
+  .day.day-timeline .ds-legend {
+    margin-top: 4px;
+    margin-left: 52px;
+    padding: 0 2px 2px 6px;
+    gap: 0;
+  }
+
+  .day.day-timeline[data-layout="dual"] .ds-legend {
+    display: grid;
+    grid-template-columns: 56fr 44fr;
+    column-gap: 8px;
+  }
+
+  .day.day-timeline .ds-lane-title {
+    display: inline;
+  }
+
+  .day.day-timeline .ds-legend-lane {
+    gap: 8px;
+  }
+
+  .day.day-timeline .spine-scroll,
+  .app[data-readonly] .day.day-timeline .spine-scroll {
     display: block;
     flex: 1;
     height: auto;
-    margin: 10px 0 14px 48px;
+    min-height: 0;
+    margin-top: 2px;
+  }
+
+  .day.day-timeline .spine,
+  .app[data-readonly] .day.day-timeline .spine {
+    display: block;
+    margin: 0 0 0 52px;
+    flex: none;
+    min-height: calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px));
+    height: max(100%, calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px)));
   }
 }
