@@ -128,10 +128,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--r-cell, 7px);
-  font-size: 12.5px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13px;
   font-weight: 500;
   border: 1px solid transparent;
   background: transparent;
@@ -152,13 +152,14 @@
 }
 
 .calx-sheet__focus-btn {
-  background: color-mix(in srgb, var(--cs-accent) 14%, transparent);
-  color: var(--cs-strong);
+  background: var(--cs-inset);
+  border-color: var(--cs-edge);
+  color: var(--cs-ink);
 }
 
 .calx-sheet__focus-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--cs-accent) 22%, transparent);
-  color: var(--cs-strong);
+  background: var(--cs-hover);
+  color: var(--cs-title);
 }
 
 .calx-sheet__danger-btn {
@@ -176,18 +177,18 @@
 }
 
 .calx-sheet__save-btn {
-  background: var(--cs-accent);
-  color: var(--cs-on-accent);
+  background: var(--cs-title);
+  color: var(--cs-paper);
   font-weight: 600;
-  padding: 0 12px;
+  padding: 0 16px;
 }
 
 .calx-sheet__save-btn:hover:not(:disabled) {
-  background: var(--cs-strong);
+  opacity: 0.9;
 }
 
 .calx-sheet__close-btn {
-  width: 30px;
+  width: 34px;
   padding: 0;
   font-size: 18px;
   line-height: 1;
@@ -342,10 +343,12 @@
   color: var(--cs-ink);
 }
 
-.calx-sheet__pill--accent {
-  background: var(--accent-soft, color-mix(in srgb, var(--cs-accent) 16%, var(--cs-paper)));
-  border-color: var(--accent-rim, color-mix(in srgb, var(--cs-accent) 42%, var(--cs-border)));
-  color: var(--cs-strong);
+.calx-sheet__pill--accent,
+.calx-sheet__pill--accent:hover:not(:disabled) {
+  background: var(--cs-title);
+  border-color: var(--cs-title);
+  color: var(--cs-paper);
+  font-weight: 600;
 }
 
 .calx-sheet__pill--warn {
@@ -390,9 +393,11 @@
   color: var(--cs-ink);
 }
 
-.calx-sheet__segment-btn--active {
-  background: var(--cs-hover);
-  color: var(--cs-title);
+.calx-sheet__segment-btn--active,
+.calx-sheet__segment-btn--active:hover:not(:disabled) {
+  background: var(--cs-title);
+  color: var(--cs-paper);
+  font-weight: 600;
 }
 
 .calx-sheet__popover-anchor {
@@ -1183,8 +1188,17 @@
     padding: 18px 18px 12px;
   }
   .calx-sheet__footer {
+    padding: 8px 18px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .calx-sheet__footer > span {
     display: none;
   }
+}
+
+.calx-sheet__delete-link {
+  height: 30px;
+  margin-left: -10px;
+  font-size: 12.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {

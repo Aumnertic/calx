@@ -1,32 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type {
-  Connection,
-  EditorState,
-  Ev,
-  FlowSnapshot,
-  Goal,
-  Mode,
-  ShareLinkResponse,
-  SheetState,
-  SidebarTab,
-  Surface,
-  TimeProfilesResponse,
-  Todo,
-  TrackedItem,
-  TrackedItemDetail,
-  Workday,
-} from "./types";
-import { today, monthStart } from "./time";
+import type { Connection, FlowSnapshot, ShareLinkResponse, SheetState, TimeProfilesResponse } from "./types";
 
 export interface Toast {
   id: number;
   message: string;
   undo?: () => void;
-}
-
-export interface CardState {
-  event: Ev;
-  rect: { top: number; left: number; right: number; bottom: number };
 }
 
 function detectShareToken(): string | null {
@@ -53,47 +31,20 @@ export interface CalState {
   connection: Connection;
   /** first successful load done — afterwards we never show a blank loading page */
   ready: boolean;
-  /** key of the window whose data is in `events` (monthStart of the grid) */
-  loadedKey: string;
-  day: string;
-  mode: Mode;
-  surface: Surface;
-  sidebarTab: SidebarTab;
-  mini: string;
-  /** -1 / 1 when the last navigation paged backwards / forwards (drives slide direction) */
-  direction: number;
-  /* Calx 3.0 Flow state */
   flow: FlowSnapshot | null;
   /** server now_ms - client Date.now() at last snapshot fetch */
   clockOffsetMs: number;
   flowBusy: boolean;
-  selectedFlowTodoId: string | null;
+  /** what the user just tapped, so the UI can respond before the server round-trip */
+  pending: { kind: "working" | "resting" | "free"; todoId?: string | null; eventId?: string | null } | null;
   sheet: SheetState | null;
-  timeProfileSheetOpen: boolean;
+  settingsOpen: boolean;
   timeProfiles: TimeProfilesResponse | null;
   shareLink: ShareLinkResponse | null;
-  /* Secondary surfaces (Calendar / Goals / Tracking) */
-  events: Ev[];
-  upcoming: Ev[];
-  todos: Todo[];
-  goals: Goal[];
-  trackedItems: TrackedItem[];
-  selectedGoalId: string | null;
-  selectedTrackingId: string | null;
-  selectedTodoId: string | null;
-  trackingDetail: TrackedItemDetail | null;
-  trackingLoading: boolean;
-  eventProposals: Ev[];
-  todoProposals: Todo[];
-  editor: EditorState | null;
-  card: CardState | null;
-  inboxOpen: boolean;
   toast: Toast | null;
   notice: string;
-  /** todo currently being dragged from the sidebar onto the calendar */
-  draggingTodo: Todo | null;
-  /** official holidays / make-up workdays keyed by YYYY-MM-DD */
-  workdays: Record<string, Workday>;
+  /** todo ids deleted locally, awaiting the undo window before the server cancel */
+  hidden: string[];
 }
 
 let state: CalState = {
@@ -105,40 +56,17 @@ let state: CalState = {
   reloginUrl: "/auth/login",
   connection: "offline",
   ready: false,
-  loadedKey: "",
-  day: today(),
-  mode: "week",
-  surface: "flow",
-  sidebarTab: "todos",
-  mini: monthStart(today()),
-  direction: 0,
   flow: null,
   clockOffsetMs: 0,
   flowBusy: false,
-  selectedFlowTodoId: null,
+  pending: null,
   sheet: null,
-  timeProfileSheetOpen: false,
+  settingsOpen: false,
   timeProfiles: null,
   shareLink: null,
-  events: [],
-  upcoming: [],
-  todos: [],
-  goals: [],
-  trackedItems: [],
-  selectedGoalId: null,
-  selectedTrackingId: null,
-  selectedTodoId: null,
-  trackingDetail: null,
-  trackingLoading: false,
-  eventProposals: [],
-  todoProposals: [],
-  editor: null,
-  card: null,
-  inboxOpen: false,
   toast: null,
   notice: "",
-  draggingTodo: null,
-  workdays: {},
+  hidden: [],
 };
 
 const listeners = new Set<() => void>();

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { useCal } from "../store";
-import { closeTimeProfileSheet, saveTimeProfiles, toast } from "../actions";
+import { closeSettings, saveTimeProfiles, toast } from "../actions";
+import { Sheet } from "./Sheet";
 import { clock } from "../time";
 import {
   applyTheme,
@@ -19,7 +19,7 @@ import type { TimeProfile, TimeProfileDayType, TimeProfileInput } from "../types
 import {
   ArrowUpRight,
   Check,
-  Close,
+  Link,
   Copy,
   Moon,
   Palette,
@@ -30,7 +30,7 @@ import {
   Trash,
 } from "./Icons";
 
-type SheetTab = "profiles" | "appearance";
+type SheetTab = "profiles" | "appearance" | "share";
 
 interface DraftRow {
   key: string;
@@ -150,8 +150,8 @@ function AppearanceSection() {
     <section className="tp-section appearance-section">
       <div className="tp-section-head">
         <div>
-          <h3>纸面明暗</h3>
-          <p className="tp-hint">暗色砚墨与亮色暖纸各自独立保存自定义 CSS，实时作用于主视图与写作纸面。</p>
+          <h3>明暗</h3>
+          <p className="tp-hint">暗色和亮色各自保存一套配色。</p>
         </div>
         <div className="tp-tabs" role="tablist" aria-label="明暗模式">
           <button
@@ -220,7 +220,7 @@ function AppearanceSection() {
           placeholder={`:root {\n  /* 兼容 Calx 2.0 变量与 --cal-* 别名 */\n  --accent: #99b9a6;\n  --strong: #bfdbc6;\n  --today: #ddb685;\n}`}
         />
         <p className="tp-hint">
-          支持 Calx 2.0 变量（--paper、--page、--inset、--hover、--ink、--title、--body、--muted、--dim、--edge、--border、--accent、--strong、--today、--mint、--orange、--rose 等）、--cal-* 别名、字体与圆角变量。仅本地生效，不影响只读共享链接。
+          可覆盖 --paper、--ink、--accent、--mint、--today 等 Calx 2.0 变量，只在这台设备上生效。
         </p>
         {cssError && <p className="form-error" role="alert">{cssError}</p>}
         {!cssError && cssWarning && <p className="theme-warn" role="status">{cssWarning}</p>}
@@ -239,7 +239,7 @@ function AppearanceSection() {
   );
 }
 
-function TimeProfileSheetBody() {
+function SettingsBody() {
   const timeProfiles = useCal((s) => s.timeProfiles);
   const shareLink = useCal((s) => s.shareLink);
 
@@ -257,16 +257,6 @@ function TimeProfileSheetBody() {
     setError(null);
   }, [timeProfiles, dayType]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeTimeProfileSheet();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const updateRow = (key: string, patch: Partial<DraftRow>) => {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -369,37 +359,18 @@ function TimeProfileSheetBody() {
 
   return (
     <div className="tp-sheet">
-      <header className="editor-head">
-        <div className="tp-head-tabs" role="tablist" aria-label="设置分类">
-          <button
-            type="button"
-            role="tab"
-            id="tp-sheet-title"
-            aria-selected={activeTab === "profiles"}
-            className="tp-head-tab"
-            onClick={() => setActiveTab("profiles")}
-          >
-            <Sliders />时段与共享
+      <div className="seg tp-head-tabs" role="tablist" aria-label="设置分类">
+        {([["profiles", "时段", <Sliders key="i" />], ["appearance", "外观", <Palette key="i" />], ["share", "共享", <Link key="i" />]] as const).map(([key, label, icon]) => (
+          <button key={key} type="button" role="tab" aria-selected={activeTab === key} className="seg-btn" onClick={() => setActiveTab(key)}>
+            {icon}{label}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "appearance"}
-            className="tp-head-tab"
-            onClick={() => setActiveTab("appearance")}
-          >
-            <Palette />外观 / 自定义 CSS
-          </button>
-        </div>
-        <button type="button" className="icon-btn" aria-label="关闭" onClick={closeTimeProfileSheet}>
-          <Close />
-        </button>
-      </header>
+        ))}
+      </div>
 
       <div className="tp-sheet-body">
         {activeTab === "appearance" ? (
           <AppearanceSection />
-        ) : (
+        ) : activeTab === "profiles" ? (
           <>
             {/* TimeProfiles section */}
             <section className="tp-section">
@@ -430,13 +401,13 @@ function TimeProfileSheetBody() {
               </div>
 
               <p className="tp-hint">
-                自动联动国务院节假日与调休配置。未被时段覆盖的时间将柔和回落至「自由时间」默认权重，跨时段从不打断专注。
+                节假日和调休会自动识别。时段只影响「接下来」的排序，进入新时段不会打断正在做的事；没被覆盖的时间按轻重缓急排序。
               </p>
 
               {!timeProfiles ? (
-                <p className="tp-loading">正在加载时段配置…</p>
+                <p className="tp-loading">正在读取…</p>
               ) : rows.length === 0 ? (
-                <p className="tp-empty">当前日期类型暂无自定义时段，全天使用「自由时间」默认权重。</p>
+                <p className="tp-empty">还没有时段，全天按轻重缓急排序。</p>
               ) : (
                 <div className="tp-list">
                   {rows.map((row) => {
@@ -474,7 +445,7 @@ function TimeProfileSheetBody() {
                             className="btn ghost sm"
                             onClick={() => setExpandedKey(isExpanded ? null : row.key)}
                           >
-                            {isExpanded ? "收起权重" : "调权重"}
+                            {isExpanded ? "收起" : "偏好"}
                           </button>
                           <button
                             type="button"
@@ -489,21 +460,22 @@ function TimeProfileSheetBody() {
                         {isExpanded && (
                           <div className="tp-weights">
                             <div className="tp-presets">
-                              <span>快捷预设：</span>
+                              <span>套用：</span>
                               <button type="button" onClick={() => updateRow(row.key, PRESETS.deep)}>深度专注</button>
                               <button type="button" onClick={() => updateRow(row.key, PRESETS.balanced)}>核心推进</button>
                               <button type="button" onClick={() => updateRow(row.key, PRESETS.light)}>低耗清扫</button>
                             </div>
+                            <p className="tp-hint">数值越大越往前排（-10 到 10）。</p>
                             <div className="tp-weight-grid">
                               {(
                                 [
-                                  ["w_important", "重要"],
-                                  ["w_urgent", "紧急"],
-                                  ["w_size_short", "短任务"],
-                                  ["w_size_medium", "中任务"],
-                                  ["w_size_long", "长任务"],
-                                  ["w_diff_easy", "轻阻力"],
-                                  ["w_diff_hard", "高难度"],
+                                  ["w_important", "重要的"],
+                                  ["w_urgent", "急的"],
+                                  ["w_size_short", "小事"],
+                                  ["w_size_medium", "中等"],
+                                  ["w_size_long", "大块"],
+                                  ["w_diff_easy", "轻松的"],
+                                  ["w_diff_hard", "费脑的"],
                                 ] as const
                               ).map(([field, label]) => (
                                 <label key={field} className="tp-weight-field">
@@ -541,11 +513,14 @@ function TimeProfileSheetBody() {
               </div>
             </section>
 
+          </>
+        ) : (
+          <>
             {/* Public Read-Only Share Link section */}
             <section className="tp-section share-section">
-              <h3>100% 只读共享视图</h3>
+              <h3>只读共享链接</h3>
               <p className="tp-hint">
-                访客可通过此链接实时查看你的此刻状态与今日时间轴，所有写入操作在服务端与界面双层禁止，私人 Markdown 备注与未确认提案会自动脱敏隐藏。
+                拿到链接的人能实时看到你此刻在做什么、今天的时间分布和下一个日程；看不到待办清单、备注和提议，也不能做任何修改。
               </p>
               {fullShareUrl ? (
                 <div className="share-link-box">
@@ -560,13 +535,13 @@ function TimeProfileSheetBody() {
                       rel="noopener noreferrer"
                       className="btn ghost sm"
                     >
-                      <ArrowUpRight />新标签预览
+                      <ArrowUpRight />打开看看
                     </a>
                   </div>
                 </div>
               ) : (
                 <p className="tp-empty">
-                  尚未配置 AUMN_CAL_SHARE_TOKEN 环境变量，配置后即可自动生成只读共享链接。
+                  服务器还没开启共享（需要配置 AUMN_CAL_SHARE_TOKEN）。
                 </p>
               )}
             </section>
@@ -577,39 +552,13 @@ function TimeProfileSheetBody() {
   );
 }
 
-export function TimeProfileSheet() {
-  const open = useCal((s) => s.timeProfileSheetOpen);
+export function SettingsSheet() {
+  const open = useCal((s) => s.settingsOpen);
   const readOnly = useCal((s) => s.readOnly);
-
   if (readOnly) return null;
-
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="overlay"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) closeTimeProfileSheet();
-          }}
-        >
-          <motion.div
-            className="modal tp-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tp-sheet-title"
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: 6, transition: { duration: 0.12 } }}
-            transition={{ type: "spring", stiffness: 480, damping: 34 }}
-          >
-            <TimeProfileSheetBody />
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <Sheet open={open} title="设置" labelId="settings-title" onClose={closeSettings} className="settings-sheet">
+      <SettingsBody />
+    </Sheet>
   );
 }

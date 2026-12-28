@@ -11,23 +11,23 @@ export interface MetaBarProps {
 }
 
 const SIZE_OPTIONS: readonly { value: TaskSize; label: string }[] = [
-  { value: "short", label: "短" },
-  { value: "medium", label: "中" },
-  { value: "long", label: "长" },
+  { value: "short", label: "小事" },
+  { value: "medium", label: "中等" },
+  { value: "long", label: "大块" },
 ];
 
 const DIFFICULTY_OPTIONS: readonly { value: TaskDifficulty; label: string }[] = [
-  { value: "easy", label: "轻" },
-  { value: "hard", label: "难" },
+  { value: "easy", label: "轻松" },
+  { value: "hard", label: "费脑" },
 ];
 
 const REPEAT_PRESETS: readonly { value: string | null; label: string }[] = [
   { value: null, label: "一次性" },
-  { value: "daily", label: "每日" },
-  { value: "weekdays", label: "工作日" },
+  { value: "daily", label: "每天" },
+  { value: "weekdays", label: "周一到周五" },
   { value: "weekends", label: "周末" },
-  { value: "workdays", label: "法定工作日" },
-  { value: "offdays", label: "法定休息日" },
+  { value: "workdays", label: "工作日（按调休）" },
+  { value: "offdays", label: "休息日（按调休）" },
 ];
 
 const WEEKDAYS: readonly { iso: number; short: string; name: string }[] = [

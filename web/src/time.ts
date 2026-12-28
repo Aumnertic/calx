@@ -1,4 +1,4 @@
-import type { CalEvent, Ev, Local, Todo } from "./types";
+import type { Local, Todo } from "./types";
 
 export const DAY_MS = 86_400_000;
 export const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
@@ -81,35 +81,6 @@ export function relativeDay(key: string) {
   if (diff === -1) return "昨天";
   if (diff > 1 && diff < 7) return weekdayLabel(key);
   return dayLabel(key);
-}
-
-export function toEv(event: CalEvent): Ev {
-  const start = event.all_day ? { date: event.start_date!, time: "", minute: 0 } : localParts(event.start_at_ms);
-  const end = event.all_day ? { date: event.end_date!, time: "", minute: 0 } : localParts(event.end_at_ms);
-  return { ...event, key: event.occurrence_id ?? event.id, tentative: event.status === "tentative", start, end };
-}
-
-/** Does the event occupy any part of civil day `day`? (all-day end dates are exclusive) */
-export function occurs(event: Ev, day: string) {
-  if (event.all_day) return event.start.date <= day && day < event.end.date;
-  if (event.start.date > day) return false;
-  if (day < event.end.date) return true;
-  return day === event.end.date && (
-    event.end.minute > 0 || event.end_at_ms > instant(day, "00:00", zone, true) || event.start_at_ms === event.end_at_ms
-  );
-}
-
-export function eventTime(event: Ev, withDate = false) {
-  if (event.all_day) {
-    const last = addDays(event.end.date, -1);
-    if (last === event.start.date) return withDate ? `${dayLabel(event.start.date)} · 全天` : "全天";
-    return `${dayLabel(event.start.date)} – ${dayLabel(last)}`;
-  }
-  let label = withDate ? `${dayLabel(event.start.date)} ${event.start.time}` : event.start.time;
-  if (event.end_at_ms !== event.start_at_ms) {
-    label += event.start.date === event.end.date ? `–${event.end.time}` : ` – ${dayLabel(event.end.date)} ${event.end.time}`;
-  }
-  return label;
 }
 
 export const dueDay = (todo: Todo) => todo.due_date ?? (todo.due_at_ms === null ? null : localParts(todo.due_at_ms).date);

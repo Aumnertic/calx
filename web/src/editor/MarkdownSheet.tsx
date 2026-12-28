@@ -1073,7 +1073,7 @@ export function MarkdownSheet({
         <header className="calx-sheet__header">
           <div className="calx-sheet__header-left">
             <span id={sheetTitleId} className="calx-sheet__badge">
-              {readOnly ? "只读预览" : mode === "create" ? "新建行动" : "编辑行动"}
+              {readOnly ? "只读预览" : mode === "create" ? "添加一件事" : "编辑"}
             </span>
             {dirty && !saving && (
               <span className="calx-sheet__dirty-dot" title="存在未保存修改">
@@ -1108,18 +1108,7 @@ export function MarkdownSheet({
                 disabled={saving || busyAction !== null}
                 onClick={() => void handleStartFocusClick()}
               >
-                {busyAction === "focus" ? "切换中…" : "开始专注"}
-              </button>
-            )}
-
-            {!readOnly && mode === "edit" && onDelete && (
-              <button
-                type="button"
-                className="calx-sheet__danger-btn"
-                disabled={saving || busyAction !== null}
-                onClick={() => setConfirmDelete(true)}
-              >
-                归档
+                {busyAction === "focus" ? "切换中…" : "开始做"}
               </button>
             )}
 
@@ -1130,7 +1119,7 @@ export function MarkdownSheet({
                 disabled={saving || busyAction !== null || !draft.title.trim()}
                 onClick={() => void handleSave()}
               >
-                {saving ? "保存中…" : mode === "create" ? "创建" : "保存"}
+                {saving ? "保存中…" : mode === "create" ? "添加" : "保存"}
               </button>
             )}
 
@@ -1191,8 +1180,8 @@ export function MarkdownSheet({
 
         {/* Inline archive/delete confirmation */}
         {confirmDelete && (
-          <div role="alertdialog" aria-label="确认归档" className="calx-sheet__banner calx-sheet__banner--confirm">
-            <span>确认取消并归档这项行动？</span>
+          <div role="alertdialog" aria-label="确认删除" className="calx-sheet__banner calx-sheet__banner--confirm">
+            <span>删除这件事？删除后清单里不再出现。</span>
             <div className="calx-sheet__banner-actions">
               <button
                 type="button"
@@ -1207,7 +1196,7 @@ export function MarkdownSheet({
                 disabled={busyAction !== null}
                 onClick={() => void handleDeleteConfirm()}
               >
-                {busyAction === "delete" ? "处理中…" : "确认归档"}
+                {busyAction === "delete" ? "处理中…" : "删除"}
               </button>
             </div>
           </div>
@@ -1354,10 +1343,20 @@ export function MarkdownSheet({
 
         {/* Quiet keyboard hint footer */}
         {!readOnly && (
-          <footer className="calx-sheet__footer" aria-hidden="true">
-            <span>空行输入 / 插入块或属性</span>
-            <span>选中文字呼出格式条</span>
-            <span>⌘S 保存 · Esc 退出</span>
+          <footer className="calx-sheet__footer">
+            {mode === "edit" && onDelete ? (
+              <button
+                type="button"
+                className="calx-sheet__danger-btn calx-sheet__delete-link"
+                disabled={saving || busyAction !== null}
+                onClick={() => setConfirmDelete(true)}
+              >
+                删除这件事
+              </button>
+            ) : (
+              <span aria-hidden="true">空行输入 / 可插入列表、待办、属性</span>
+            )}
+            <span aria-hidden="true">⌘S 保存 · Esc 关闭</span>
           </footer>
         )}
       </div>
