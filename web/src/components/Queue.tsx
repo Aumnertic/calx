@@ -30,12 +30,12 @@ function rowMenu(todo: Todo, date: string): MenuItem[] {
   return items;
 }
 
-function Row({ todo, ranked, flow, now, quiet, action = "开始" }: {
-  todo: Todo; ranked: RankedTodo | null; flow: FlowSnapshot; now: number; quiet?: boolean; action?: string;
+function Row({ todo, ranked, flow, now, quiet, note, action = "开始" }: {
+  todo: Todo; ranked: RankedTodo | null; flow: FlowSnapshot; now: number; quiet?: boolean; note?: string; action?: string;
 }) {
   const busy = useCal((s) => s.flowBusy);
   const pending = useCal((s) => s.pending);
-  const meta = quiet ? [] : taskMeta(todo, ranked, flow.date, now);
+  const meta: { text: string; tone?: "warm" }[] = quiet ? (note ? [{ text: note }] : []) : taskMeta(todo, ranked, flow.date, now);
   const starting = busy && pending?.todoId === todo.id;
   return (
     <li className="row" data-quiet={quiet || undefined} data-starting={starting || undefined}>
@@ -90,8 +90,8 @@ export function Queue({ flow }: { flow: FlowSnapshot }) {
         <>
           <h3 className="sub-head">今天已做 {doneToday.length} · 跳过 {skippedToday.length}</h3>
           <ul className="rows">
-            {doneToday.map((t) => <Row key={t.id} todo={t} ranked={null} flow={flow} now={now} quiet />)}
-            {skippedToday.map((t) => <Row key={t.id} todo={t} ranked={null} flow={flow} now={now} quiet />)}
+            {doneToday.map((t) => <Row key={t.id} todo={t} ranked={null} flow={flow} now={now} quiet note="今天做过了" />)}
+            {skippedToday.map((t) => <Row key={t.id} todo={t} ranked={null} flow={flow} now={now} quiet note="今天已跳过" />)}
           </ul>
         </>
       )}

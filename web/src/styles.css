@@ -207,13 +207,13 @@ button:disabled { cursor: default; opacity: 0.45; }
 .now[data-mode="resting"][data-over] { --state: var(--over); }
 .now[data-mode="event"] { --state: var(--wall); }
 
-.now-head { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.now-head { display: flex; align-items: center; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; min-height: 32px; }
 .now-state { display: inline-flex; align-items: center; gap: 9px; font: 600 13px/1 var(--sans); color: var(--state); letter-spacing: .03em; white-space: nowrap; }
 .now-state i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent); }
 .now[data-mode="working"] .now-state i,
 .now[data-mode="resting"] .now-state i { animation: breathe 2.8s ease-in-out infinite; }
-.now-since { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.now-more { margin-left: auto; margin-right: -8px; }
+.now-since { flex: 1 1 0; min-width: 12em; font-size: 13px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
+.now-more { margin-left: auto; margin-right: -10px; width: 44px; height: 44px; margin-block: -6px; }
 
 .now-kicker { margin-top: 26px; font-size: 13px; color: var(--muted); }
 .now-title {
