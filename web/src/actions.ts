@@ -572,6 +572,7 @@ export function todoToDraft(todo?: Todo | null, overrides?: Partial<ActionItemDr
     return {
       title: "", notes: "", important: false, urgent: false, size: "short", difficulty: "easy",
       repeat_rule: null, due_date: null, due_at_ms: null, list_slug: "inbox", goal_id: null, tracked_item_id: null,
+      inferred_fields: [],
       ...overrides,
     };
   }
@@ -590,6 +591,7 @@ export function todoToDraft(todo?: Todo | null, overrides?: Partial<ActionItemDr
     list_slug: todo.list_slug || "inbox",
     goal_id: todo.goal_id ?? null,
     tracked_item_id: todo.tracked_item_id ?? null,
+    inferred_fields: [...(todo.inferred_fields ?? [])],
     ...overrides,
   };
 }
@@ -622,6 +624,7 @@ function draftToTodoPayload(draft: ActionItemDraft, isEdit: boolean): Record<str
     list_slug: draft.list_slug?.trim() || "inbox",
     goal_id: draft.goal_id ?? null,
     tracked_item_id: draft.tracked_item_id ?? null,
+    inferred_fields: draft.inferred_fields ?? [],
   };
   if (isEdit && draft.version != null) body.version = draft.version;
   return body;

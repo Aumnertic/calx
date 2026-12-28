@@ -46,6 +46,51 @@ pub struct TodoFields {
     pub daily_done_date: Option<String>,
     #[serde(default)]
     pub daily_skipped_date: Option<String>,
+    #[serde(default)]
+    pub inferred_fields: Vec<String>,
+}
+
+pub const INFERABLE_FIELDS: &[&str] = &[
+    "important",
+    "urgent",
+    "size",
+    "difficulty",
+    "repeat_rule",
+];
+
+/// Validate, deduplicate, and canonically sort `inferred_fields`.
+pub fn canonicalize_inferred_fields(mut fields: Vec<String>) -> Result<Vec<String>> {
+    for field in &fields {
+        if !INFERABLE_FIELDS.contains(&field.as_str()) {
+            return Err(Error::invalid(format!(
+                "unknown inferred_fields entry {field:?}; allowed: {}",
+                INFERABLE_FIELDS.join(", ")
+            )));
+        }
+    }
+    fields.sort_unstable();
+    fields.dedup();
+    Ok(fields)
+}
+
+fn apply_todo_patch(
+    old: &TodoFields,
+    fields: serde_json::Map<String, serde_json::Value>,
+    actor: Actor,
+) -> Result<TodoFields> {
+    let explicit_inferred = fields.contains_key("inferred_fields");
+    let patched_inferable: Vec<String> = fields
+        .keys()
+        .filter(|k| INFERABLE_FIELDS.contains(&k.as_str()))
+        .cloned()
+        .collect();
+    let mut updated: TodoFields = patch(old, fields)?;
+    if actor == Actor::Human && !explicit_inferred && !patched_inferable.is_empty() {
+        updated
+            .inferred_fields
+            .retain(|f| !patched_inferable.iter().any(|p| p == f));
+    }
+    Ok(updated)
 }
 
 fn inbox() -> String {
@@ -175,6 +220,8 @@ impl TodoFields {
         if let Some(skipped_date) = &self.daily_skipped_date {
             time::date(skipped_date)?;
         }
+        self.inferred_fields =
+            canonicalize_inferred_fields(std::mem::take(&mut self.inferred_fields))?;
         // Only new or moved todos are checked, so legacy rows stay editable.
         if old.is_none_or(|old| old.fields.list_slug != self.list_slug)
             && !lists.contains_key(&self.list_slug)
@@ -262,6 +309,10 @@ impl Todo {
                 repeat_rule: row.get("repeat_rule")?,
                 daily_done_date: row.get("daily_done_date")?,
                 daily_skipped_date: row.get("daily_skipped_date")?,
+                inferred_fields: db::decode(
+                    row.get("inferred_fields_json")?,
+                    row.as_ref().column_index("inferred_fields_json")?,
+                )?,
             },
             status: row.get("status")?,
             completed_at_ms: row.get("completed_at_ms")?,
@@ -315,20 +366,22 @@ impl Todo {
 
     pub fn save(&self, tx: &Transaction<'_>) -> Result<()> {
         let f = &self.fields;
+        let inferred_fields_json = db::encode(&f.inferred_fields)?;
         tx.prepare_cached(
             "INSERT INTO todos(id,list_slug,parent_id,source,external_id,source_ref,title,notes,due_date,
                  due_at_ms,scheduled_event_id,goal_id,tracked_item_id,status,priority,completed_at_ms,version,created_at_ms,updated_at_ms,
-                 important,urgent,size,difficulty,repeat_rule,daily_done_date,daily_skipped_date)
+                 important,urgent,size,difficulty,repeat_rule,daily_done_date,daily_skipped_date,inferred_fields_json)
              VALUES (:id,:list,:parent,:source,:external,:ref,:title,:notes,:date,:due,:event,:goal,:tracked,:status,
                  :priority,:completed,:version,:created,:updated,
-                 :important,:urgent,:size,:difficulty,:repeat_rule,:daily_done_date,:daily_skipped_date)
+                 :important,:urgent,:size,:difficulty,:repeat_rule,:daily_done_date,:daily_skipped_date,:inferred_fields_json)
              ON CONFLICT(id) DO UPDATE SET list_slug=excluded.list_slug,parent_id=excluded.parent_id,
                  title=excluded.title,notes=excluded.notes,due_date=excluded.due_date,due_at_ms=excluded.due_at_ms,
                  scheduled_event_id=excluded.scheduled_event_id,goal_id=excluded.goal_id,tracked_item_id=excluded.tracked_item_id,
                  status=excluded.status,priority=excluded.priority,
                  completed_at_ms=excluded.completed_at_ms,version=excluded.version,updated_at_ms=excluded.updated_at_ms,
                  important=excluded.important,urgent=excluded.urgent,size=excluded.size,difficulty=excluded.difficulty,
-                 repeat_rule=excluded.repeat_rule,daily_done_date=excluded.daily_done_date,daily_skipped_date=excluded.daily_skipped_date"
+                 repeat_rule=excluded.repeat_rule,daily_done_date=excluded.daily_done_date,daily_skipped_date=excluded.daily_skipped_date,
+                 inferred_fields_json=excluded.inferred_fields_json"
         )?.execute(named_params! {
             ":id": self.id, ":list": f.list_slug, ":parent": f.parent_id, ":source": self.source,
             ":external": self.external_id, ":ref": self.source_ref, ":title": f.title, ":notes": f.notes,
@@ -338,6 +391,7 @@ impl Todo {
             ":created": self.created_at_ms, ":updated": self.updated_at_ms,
             ":important": f.important, ":urgent": f.urgent, ":size": f.size, ":difficulty": f.difficulty,
             ":repeat_rule": f.repeat_rule, ":daily_done_date": f.daily_done_date, ":daily_skipped_date": f.daily_skipped_date,
+            ":inferred_fields_json": inferred_fields_json,
         })?;
         Ok(())
     }
@@ -381,7 +435,7 @@ pub fn create(
     })
 }
 
-pub fn edit(db: &Db, id: &str, edit: Edit, lists: &Lists) -> Result<Todo> {
+pub fn edit(db: &Db, id: &str, edit: Edit, actor: Actor, lists: &Lists) -> Result<Todo> {
     db.write(|tx| {
         let old = Todo::get(tx, id)?;
         version(edit.version, old.version)?;
@@ -389,7 +443,7 @@ pub fn edit(db: &Db, id: &str, edit: Edit, lists: &Lists) -> Result<Todo> {
             return Err(Error::conflict("only active todos can be edited"));
         }
         let mut new = old.clone();
-        new.fields = patch(&old.fields, edit.fields)?;
+        new.fields = apply_todo_patch(&old.fields, edit.fields, actor)?;
         new.fields.validate(tx, Some(id), Some(&old), lists)?;
         let old_title = old.fields.title.clone();
         let updated = change(tx, old, new)?;
@@ -404,7 +458,14 @@ pub fn edit(db: &Db, id: &str, edit: Edit, lists: &Lists) -> Result<Todo> {
     })
 }
 
-pub fn action(db: &Db, id: &str, action: &str, request: Action, lists: &Lists) -> Result<Todo> {
+pub fn action(
+    db: &Db,
+    id: &str,
+    action: &str,
+    request: Action,
+    actor: Actor,
+    lists: &Lists,
+) -> Result<Todo> {
     db.write(|tx| {
         let old = Todo::get(tx, id)?;
         version(request.version, old.version)?;
@@ -414,7 +475,7 @@ pub fn action(db: &Db, id: &str, action: &str, request: Action, lists: &Lists) -
         let mut new = old.clone();
         new.status = match (action, old.status.as_str()) {
             ("confirm", "tentative") => {
-                new.fields = patch(&old.fields, request.patch)?;
+                new.fields = apply_todo_patch(&old.fields, request.patch, actor)?;
                 new.fields.validate(tx, Some(id), Some(&old), lists)?;
                 "todo"
             }

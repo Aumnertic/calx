@@ -351,6 +351,24 @@
   font-weight: 600;
 }
 
+.calx-sheet__pill--inferred {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--cs-muted) 56%, var(--cs-edge));
+}
+
+.calx-sheet__pill--accent.calx-sheet__pill--inferred {
+  background: color-mix(in srgb, var(--cs-title) 11%, var(--cs-paper));
+  border: 1px dashed color-mix(in srgb, var(--cs-title) 42%, var(--cs-edge));
+  color: var(--cs-title);
+  font-weight: 500;
+}
+
+.calx-sheet__pill--accent.calx-sheet__pill--inferred:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cs-title) 16%, var(--cs-paper));
+  border-color: color-mix(in srgb, var(--cs-title) 56%, var(--cs-edge));
+  color: var(--cs-title);
+}
+
 .calx-sheet__pill--warn {
   background: color-mix(in srgb, var(--cs-today) 16%, var(--cs-paper));
   border-color: color-mix(in srgb, var(--cs-today) 42%, var(--cs-border));
@@ -360,6 +378,15 @@
 .calx-sheet__pill-icon {
   font-size: 11px;
   opacity: 0.85;
+}
+
+.calx-sheet__inferred-dot {
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cs-accent) 68%, var(--cs-muted));
+  opacity: 0.88;
 }
 
 .calx-sheet__segment {
@@ -372,10 +399,16 @@
   background: var(--cs-page);
 }
 
+.calx-sheet__segment--inferred {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--cs-muted) 56%, var(--cs-edge));
+}
+
 .calx-sheet__segment-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   height: 20px;
   min-width: 24px;
   padding: 0 7px;
@@ -398,6 +431,13 @@
   background: var(--cs-title);
   color: var(--cs-paper);
   font-weight: 600;
+}
+
+.calx-sheet__segment--inferred .calx-sheet__segment-btn--active,
+.calx-sheet__segment--inferred .calx-sheet__segment-btn--active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cs-title) 13%, var(--cs-paper));
+  color: var(--cs-title);
+  font-weight: 500;
 }
 
 .calx-sheet__popover-anchor {

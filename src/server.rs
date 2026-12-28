@@ -459,12 +459,13 @@ async fn create_todo(
 
 async fn edit_todo(
     State(app): State<App>,
+    Extension(actor): Extension<Actor>,
     Path(id): Path<String>,
     Input(input): Input<Edit>,
 ) -> Result<impl IntoResponse> {
     let todo = app
         .db
-        .run(move |db| todos::edit(db, &id, input, &app.config.google.task_lists))
+        .run(move |db| todos::edit(db, &id, input, actor, &app.config.google.task_lists))
         .await?;
     app.sync.changed();
     Ok(Json(todo))
@@ -472,12 +473,13 @@ async fn edit_todo(
 
 async fn todo_action(
     State(app): State<App>,
+    Extension(actor): Extension<Actor>,
     Path((id, action)): Path<(String, String)>,
     Input(input): Input<Action>,
 ) -> Result<impl IntoResponse> {
     let todo = app
         .db
-        .run(move |db| todos::action(db, &id, &action, input, &app.config.google.task_lists))
+        .run(move |db| todos::action(db, &id, &action, input, actor, &app.config.google.task_lists))
         .await?;
     app.sync.changed();
     Ok(Json(todo))

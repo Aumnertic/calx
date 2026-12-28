@@ -4,7 +4,7 @@ import {
   completeTodo, deleteTodo, markHabitDone, markHabitSkip, openEditSheet, reopenTodo, startFocus, switchToFree,
 } from "../actions";
 import { buildModel } from "../model";
-import { taskMeta } from "../copy";
+import { taskMeta, type TaskMetaPart } from "../copy";
 import type { ActiveTimeProfile, FlowSnapshot, RankedTodo, Todo } from "../types";
 import { Check, Chevron, Pencil, Reopen, Skip, Trash } from "./Icons";
 import { MenuButton, useServerNow, type MenuItem } from "./Menu";
@@ -56,7 +56,7 @@ function Row({ todo, ranked, flow, now, quiet, note, action, rank }: {
 }) {
   const busy = useCal((s) => s.flowBusy);
   const pending = useCal((s) => s.pending);
-  const meta: { text: string; tone?: "warm" }[] = quiet ? (note ? [{ text: note }] : []) : taskMeta(todo, ranked, flow.date, now);
+  const meta: TaskMetaPart[] = quiet ? (note ? [{ text: note }] : []) : taskMeta(todo, ranked, flow.date, now);
   const completedOneOff = !todo.repeat_rule && todo.status === "done";
   const starting = !completedOneOff && busy && pending?.todoId === todo.id;
 
@@ -71,7 +71,21 @@ function Row({ todo, ranked, flow, now, quiet, note, action, rank }: {
         <span className="row-title">{todo.title}</span>
         {meta.length > 0 && (
           <span className="row-meta">
-            {meta.map((p, i) => <span key={i} data-tone={p.tone}>{p.text}</span>)}
+            {meta.map((p, i) => (
+              <span key={i} data-tone={p.tone}>
+                {p.inferred ? (
+                  <span
+                    className="row-meta-inferred"
+                    data-inferred="true"
+                    title="助手根据描述推测，编辑时可确认或修改"
+                  >
+                    {p.text}
+                  </span>
+                ) : (
+                  p.text
+                )}
+              </span>
+            ))}
           </span>
         )}
       </span>

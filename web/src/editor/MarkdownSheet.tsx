@@ -64,7 +64,15 @@ function cloneDraft(d: ActionItemDraft): ActionItemDraft {
     list_slug: d.list_slug,
     goal_id: d.goal_id,
     tracked_item_id: d.tracked_item_id,
+    inferred_fields: d.inferred_fields ? [...d.inferred_fields] : [],
   };
+}
+
+function sameInferred(a?: readonly string[], b?: readonly string[]): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  if (left.length !== right.length) return false;
+  return left.every((val, idx) => val === right[idx]);
 }
 
 function isDraftDirty(a: ActionItemDraft, b: ActionItemDraft): boolean {
@@ -77,7 +85,8 @@ function isDraftDirty(a: ActionItemDraft, b: ActionItemDraft): boolean {
     a.difficulty !== b.difficulty ||
     a.repeat_rule !== b.repeat_rule ||
     a.due_date !== b.due_date ||
-    a.due_at_ms !== b.due_at_ms
+    a.due_at_ms !== b.due_at_ms ||
+    !sameInferred(a.inferred_fields, b.inferred_fields)
   );
 }
 

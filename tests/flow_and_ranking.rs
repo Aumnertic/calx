@@ -117,7 +117,7 @@ async fn migration_0006_upgrades_v5_database_with_defaults_and_seeds() {
     let schema_ver: u32 = db
         .read(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
         .unwrap();
-    assert_eq!(schema_ver, 6);
+    assert_eq!(schema_ver, 7);
 
     let (app_state, _) = App::new(db, options_with_share(Some("share-test"))).unwrap();
     let app = server::router(app_state);
@@ -2447,4 +2447,351 @@ async fn ensure_open_session_is_idempotent_and_preserves_continuity() {
         })
         .unwrap();
     assert_eq!(open_count, 1);
+}
+
+#[tokio::test]
+async fn migration_0007_upgrades_v6_database_with_empty_inferred_fields() {
+    let temp = tempfile::tempdir().unwrap();
+    let db_path = temp.path().join("legacy_v6.db");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(include_str!("../migrations/0001_init.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0002_sync_recovery.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0003_web_sessions.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0004_goals_and_tracking.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0005_workdays.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../migrations/0006_flow_and_ranking.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 6).unwrap();
+        conn.execute(
+            "INSERT INTO todos(id,list_slug,source,title,notes,status,priority,version,created_at_ms,updated_at_ms,important,urgent,size,difficulty)
+             VALUES ('todo_v6','inbox','manual','Legacy v6 task','still works','todo',2,1,2000,2000,1,0,'medium','hard')",
+            [],
+        )
+        .unwrap();
+    }
+
+    let db = Db::open(&db_path).unwrap();
+    let schema_ver: u32 = db
+        .read(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(schema_ver, 7);
+
+    let (app_state, _) = App::new(db, options_with_share(Some("share-test"))).unwrap();
+    let app = server::router(app_state);
+
+    let fetched = json_at(
+        &app,
+        "GET",
+        "/v1/todos/todo_v6",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(fetched["id"], "todo_v6");
+    assert_eq!(fetched["important"], true);
+    assert_eq!(fetched["size"], "medium");
+    assert_eq!(fetched["difficulty"], "hard");
+    assert_eq!(fetched["inferred_fields"], json!([]));
+}
+
+#[tokio::test]
+async fn inferred_fields_validation_human_override_and_public_sanitization() {
+    let (_, app) = server_with_share(Some("share-secret"));
+
+    // Reject unknown field names with 400
+    for bad in [
+        json!({"title": "bad inferred", "inferred_fields": ["title"]}),
+        json!({"title": "bad inferred 2", "inferred_fields": ["size", "due_date"]}),
+        json!({"title": "bad inferred empty", "inferred_fields": [""]}),
+    ] {
+        json_at(&app, "POST", "/v1/todos", Some("agent-test"), bad, 400).await;
+    }
+
+    // Agent writes unsorted duplicate inferred_fields -> canonicalized (dedup + sorted)
+    let created = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("agent-test"),
+        json!({
+            "title": "Draft quarterly architecture RFC",
+            "notes": "Private spec notes",
+            "important": true,
+            "urgent": false,
+            "size": "long",
+            "difficulty": "hard",
+            "inferred_fields": ["size", "important", "difficulty", "size"]
+        }),
+        201,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(created["source"], "agent");
+    assert_eq!(
+        created["inferred_fields"],
+        json!(["difficulty", "important", "size"])
+    );
+
+    // Agent patch touching `size` without passing `inferred_fields` keeps inferred_fields intact
+    let agent_patched = json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{id}"),
+        Some("agent-test"),
+        json!({"version": 1, "size": "medium"}),
+        200,
+    )
+    .await;
+    assert_eq!(agent_patched["size"], "medium");
+    assert_eq!(
+        agent_patched["inferred_fields"],
+        json!(["difficulty", "important", "size"])
+    );
+
+    // Human patch touching only `notes` (non-inferable) preserves inferred_fields
+    let human_notes = json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{id}"),
+        Some("human-test"),
+        json!({"version": 2, "notes": "Updated notes by human"}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        human_notes["inferred_fields"],
+        json!(["difficulty", "important", "size"])
+    );
+
+    // Human patch touching `size` & `difficulty` without passing `inferred_fields` auto-clears only those two
+    let human_override = json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{id}"),
+        Some("human-test"),
+        json!({"version": 3, "size": "long", "difficulty": "hard"}),
+        200,
+    )
+    .await;
+    assert_eq!(human_override["size"], "long");
+    assert_eq!(human_override["inferred_fields"], json!(["important"]));
+
+    // Human patch explicitly passing `inferred_fields` validates & applies directly
+    json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{id}"),
+        Some("human-test"),
+        json!({"version": 4, "inferred_fields": ["bogus"]}),
+        400,
+    )
+    .await;
+    let human_explicit = json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/todos/{id}"),
+        Some("human-test"),
+        json!({"version": 4, "inferred_fields": ["urgent", "important", "urgent"]}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        human_explicit["inferred_fields"],
+        json!(["important", "urgent"])
+    );
+
+    // Agent proposal + Human confirm with patch auto-clears patched field
+    let proposal = json_at(
+        &app,
+        "POST",
+        "/v1/todos/proposals",
+        Some("agent-test"),
+        json!({
+            "title": "Morning stretch",
+            "repeat_rule": "daily",
+            "size": "short",
+            "inferred_fields": ["repeat_rule", "size"]
+        }),
+        201,
+    )
+    .await;
+    let prop_id = proposal["id"].as_str().unwrap();
+    let confirmed = json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{prop_id}/confirm"),
+        Some("human-test"),
+        json!({"version": 1, "patch": {"repeat_rule": "weekdays"}}),
+        200,
+    )
+    .await;
+    assert_eq!(confirmed["status"], "todo");
+    assert_eq!(confirmed["repeat_rule"], "weekdays");
+    assert_eq!(confirmed["inferred_fields"], json!(["size"]));
+
+    // Authenticated /v1/flow exposes inferred_fields, while PublicFlowSnapshot clears them
+    let private_flow = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    let private_item = private_flow["top3"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(private_flow["rest"].as_array().unwrap().iter())
+        .find(|item| item["todo"]["id"] == id)
+        .expect("todo present in private flow");
+    assert_eq!(
+        private_item["todo"]["inferred_fields"],
+        json!(["important", "urgent"])
+    );
+
+    let public_flow = json_at(
+        &app,
+        "GET",
+        "/v1/public/share-secret/flow",
+        None,
+        Value::Null,
+        200,
+    )
+    .await;
+    let public_item = public_flow["top3"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(public_flow["rest"].as_array().unwrap().iter())
+        .find(|item| item["todo"]["id"] == id)
+        .expect("todo present in public flow");
+    assert_eq!(public_item["todo"]["inferred_fields"], json!([]));
+    assert_eq!(public_item["todo"]["notes"], "");
+}
+
+#[tokio::test]
+async fn mcp_tools_list_exposes_inferred_fields_schema_and_prompts() {
+    let (_, app) = server_with_share(None);
+
+    let list_res = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/list",
+            "params": {}
+        }),
+        200,
+    )
+    .await;
+    let tools = list_res["result"]["tools"].as_array().unwrap();
+
+    for tool_name in ["add_todo", "propose_todo"] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == tool_name)
+            .unwrap_or_else(|| panic!("missing tool {tool_name}"));
+        let desc = tool["description"].as_str().unwrap();
+        assert!(
+            desc.contains("inferred_fields"),
+            "{tool_name} description should guide inferred_fields: {desc}"
+        );
+        let props = &tool["inputSchema"]["properties"];
+        for field in [
+            "important",
+            "urgent",
+            "size",
+            "difficulty",
+            "repeat_rule",
+            "inferred_fields",
+        ] {
+            let field_desc = props[field]["description"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{tool_name}.{field} missing description"));
+            assert!(
+                !field_desc.trim().is_empty(),
+                "{tool_name}.{field} description must be non-empty"
+            );
+        }
+        assert_eq!(
+            props["inferred_fields"]["items"]["enum"],
+            json!(["important", "urgent", "size", "difficulty", "repeat_rule"])
+        );
+    }
+
+    let todo_action = tools
+        .iter()
+        .find(|t| t["name"] == "todo_action")
+        .expect("missing todo_action");
+    let action_desc = todo_action["description"].as_str().unwrap();
+    assert!(action_desc.contains("backfill"));
+    assert!(action_desc.contains("inferred_fields"));
+    let patch_desc = todo_action["inputSchema"]["properties"]["patch"]["description"]
+        .as_str()
+        .expect("todo_action.patch missing description");
+    assert!(patch_desc.contains("inferred_fields"));
+
+    // Verify MCP add_todo + todo_action(edit) backfill with inferred_fields end-to-end
+    let added = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "add_todo",
+                "arguments": {
+                    "title": "Refactor auth middleware",
+                    "important": true,
+                    "size": "long",
+                    "difficulty": "hard",
+                    "inferred_fields": ["size", "difficulty", "important"]
+                }
+            }
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(added["result"]["isError"], false);
+    let todo = &added["result"]["structuredContent"];
+    assert_eq!(
+        todo["inferred_fields"],
+        json!(["difficulty", "important", "size"])
+    );
+
+    // Human MCP edit backfilling/confirming `size` auto-clears `size` from inferred_fields
+    let edited = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("human-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "todo_action",
+                "arguments": {
+                    "id": todo["id"],
+                    "version": 1,
+                    "action": "edit",
+                    "patch": {"size": "medium"}
+                }
+            }
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(edited["result"]["isError"], false);
+    assert_eq!(
+        edited["result"]["structuredContent"]["inferred_fields"],
+        json!(["difficulty", "important"])
+    );
 }

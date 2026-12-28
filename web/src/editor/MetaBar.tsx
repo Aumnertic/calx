@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { ActionItemDraft, TaskDifficulty, TaskSize } from "./types";
+import type { ActionItemDraft, InferredField, TaskDifficulty, TaskSize } from "./types";
+
+const INFERRED_PILL_TIP = "助手推测 · 点击确认或修改";
 
 export interface MetaBarProps {
   draft: ActionItemDraft;
@@ -142,6 +144,18 @@ export function MetaBar({
 
   const dueLabel = formatDueChip(draft.due_date, draft.due_at_ms);
   const repeatLabel = formatRepeatRuleLabel(draft.repeat_rule);
+  const inferredSet = new Set<InferredField>(draft.inferred_fields ?? []);
+  const isInferred = (field: InferredField) => !readOnly && inferredSet.has(field);
+  const patchField = (field: InferredField, patch: Partial<ActionItemDraft>) => {
+    if (inferredSet.has(field)) {
+      onChange({
+        ...patch,
+        inferred_fields: (draft.inferred_fields ?? []).filter((f) => f !== field),
+      });
+    } else {
+      onChange(patch);
+    }
+  };
 
   const toggleCustomDay = (iso: number) => {
     const base = customDays ?? [1, 3, 5];
@@ -153,8 +167,14 @@ export function MetaBar({
     const next = has
       ? base.filter((d) => d !== iso)
       : [...base, iso].sort((a, b) => a - b);
-    onChange({ repeat_rule: JSON.stringify(next) });
+    patchField("repeat_rule", { repeat_rule: JSON.stringify(next) });
   };
+
+  const importantInferred = isInferred("important");
+  const urgentInferred = isInferred("urgent");
+  const sizeInferred = isInferred("size");
+  const difficultyInferred = isInferred("difficulty");
+  const repeatInferred = isInferred("repeat_rule");
 
   return (
     <div ref={barRef} className="calx-sheet__metabar" aria-label="行动属性">
@@ -163,13 +183,17 @@ export function MetaBar({
         type="button"
         disabled={readOnly}
         aria-pressed={draft.important}
+        data-inferred={importantInferred || undefined}
+        title={importantInferred ? INFERRED_PILL_TIP : undefined}
         className={
           "calx-sheet__pill" +
-          (draft.important ? " calx-sheet__pill--accent" : "")
+          (draft.important ? " calx-sheet__pill--accent" : "") +
+          (importantInferred ? " calx-sheet__pill--inferred" : "")
         }
-        onClick={() => onChange({ important: !draft.important })}
+        onClick={() => patchField("important", { important: !draft.important })}
       >
-        重要
+        {importantInferred && <span className="calx-sheet__inferred-dot" aria-hidden="true" />}
+        <span>重要</span>
       </button>
 
       {/* Urgent toggle pill */}
@@ -177,17 +201,30 @@ export function MetaBar({
         type="button"
         disabled={readOnly}
         aria-pressed={draft.urgent}
+        data-inferred={urgentInferred || undefined}
+        title={urgentInferred ? INFERRED_PILL_TIP : undefined}
         className={
           "calx-sheet__pill" +
-          (draft.urgent ? " calx-sheet__pill--accent" : "")
+          (draft.urgent ? " calx-sheet__pill--accent" : "") +
+          (urgentInferred ? " calx-sheet__pill--inferred" : "")
         }
-        onClick={() => onChange({ urgent: !draft.urgent })}
+        onClick={() => patchField("urgent", { urgent: !draft.urgent })}
       >
-        紧急
+        {urgentInferred && <span className="calx-sheet__inferred-dot" aria-hidden="true" />}
+        <span>紧急</span>
       </button>
 
       {/* Size segmented pill */}
-      <div className="calx-sheet__segment" role="radiogroup" aria-label="任务体量">
+      <div
+        className={
+          "calx-sheet__segment" +
+          (sizeInferred ? " calx-sheet__segment--inferred" : "")
+        }
+        data-inferred={sizeInferred || undefined}
+        title={sizeInferred ? INFERRED_PILL_TIP : undefined}
+        role="radiogroup"
+        aria-label="任务体量"
+      >
         {SIZE_OPTIONS.map((opt) => {
           const checked = draft.size === opt.value;
           return (
@@ -201,16 +238,28 @@ export function MetaBar({
                 "calx-sheet__segment-btn" +
                 (checked ? " calx-sheet__segment-btn--active" : "")
               }
-              onClick={() => onChange({ size: opt.value })}
+              onClick={() => patchField("size", { size: opt.value })}
             >
-              {opt.label}
+              {checked && sizeInferred && (
+                <span className="calx-sheet__inferred-dot" aria-hidden="true" />
+              )}
+              <span>{opt.label}</span>
             </button>
           );
         })}
       </div>
 
       {/* Difficulty segmented pill */}
-      <div className="calx-sheet__segment" role="radiogroup" aria-label="启动阻力">
+      <div
+        className={
+          "calx-sheet__segment" +
+          (difficultyInferred ? " calx-sheet__segment--inferred" : "")
+        }
+        data-inferred={difficultyInferred || undefined}
+        title={difficultyInferred ? INFERRED_PILL_TIP : undefined}
+        role="radiogroup"
+        aria-label="启动阻力"
+      >
         {DIFFICULTY_OPTIONS.map((opt) => {
           const checked = draft.difficulty === opt.value;
           return (
@@ -224,9 +273,12 @@ export function MetaBar({
                 "calx-sheet__segment-btn" +
                 (checked ? " calx-sheet__segment-btn--active" : "")
               }
-              onClick={() => onChange({ difficulty: opt.value })}
+              onClick={() => patchField("difficulty", { difficulty: opt.value })}
             >
-              {opt.label}
+              {checked && difficultyInferred && (
+                <span className="calx-sheet__inferred-dot" aria-hidden="true" />
+              )}
+              <span>{opt.label}</span>
             </button>
           );
         })}
@@ -239,14 +291,18 @@ export function MetaBar({
           disabled={readOnly}
           aria-expanded={activePopover === "repeat"}
           aria-controls={repeatMenuId}
+          data-inferred={repeatInferred || undefined}
+          title={repeatInferred ? INFERRED_PILL_TIP : undefined}
           className={
             "calx-sheet__pill" +
-            (draft.repeat_rule ? " calx-sheet__pill--accent" : "")
+            (draft.repeat_rule ? " calx-sheet__pill--accent" : "") +
+            (repeatInferred ? " calx-sheet__pill--inferred" : "")
           }
           onClick={() =>
             onActivePopoverChange(activePopover === "repeat" ? null : "repeat")
           }
         >
+          {repeatInferred && <span className="calx-sheet__inferred-dot" aria-hidden="true" />}
           <span className="calx-sheet__pill-icon" aria-hidden="true">
             ↻
           </span>
@@ -277,7 +333,7 @@ export function MetaBar({
                     }
                     onClick={() => {
                       setCustomExpanded(false);
-                      onChange({ repeat_rule: preset.value });
+                      patchField("repeat_rule", { repeat_rule: preset.value });
                       onActivePopoverChange(null);
                     }}
                   >
@@ -298,7 +354,7 @@ export function MetaBar({
                 onClick={() => {
                   setCustomExpanded(true);
                   if (!customDays) {
-                    onChange({ repeat_rule: "[1,3,5]" });
+                    patchField("repeat_rule", { repeat_rule: "[1,3,5]" });
                   }
                 }}
               >

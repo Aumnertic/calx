@@ -153,6 +153,17 @@
   color: var(--dim);
 }
 
+.queue.switch-queue .row-meta-inferred {
+  border-bottom: 1px dotted color-mix(in srgb, var(--muted) 54%, transparent);
+  padding-bottom: 1px;
+  transition: border-color 0.14s var(--ease);
+}
+
+.queue.switch-queue .row-main:hover:not(:disabled) .row-meta-inferred,
+.queue.switch-queue .row-main:focus-visible .row-meta-inferred {
+  border-bottom-color: color-mix(in srgb, var(--ink) 52%, transparent);
+}
+
 .queue.switch-queue .row-more {
   width: 44px;
   height: 48px;

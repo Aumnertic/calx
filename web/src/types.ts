@@ -1,6 +1,6 @@
-import type { ActionItemDraft, TaskDifficulty, TaskSize } from "./editor";
+import type { ActionItemDraft, InferredField, TaskDifficulty, TaskSize } from "./editor";
 
-export type { ActionItemDraft, TaskDifficulty, TaskSize };
+export type { ActionItemDraft, InferredField, TaskDifficulty, TaskSize };
 
 export type Category = "general" | "meeting" | "class" | "deadline" | "contest" | "personal" | "infra";
 
@@ -60,6 +60,7 @@ export interface Todo {
   repeat_rule?: string | null;
   daily_done_date?: string | null;
   daily_skipped_date?: string | null;
+  inferred_fields?: InferredField[];
 }
 
 /* ── Calx 3.0 Flow Execution Types ───────────────────────── */

@@ -265,6 +265,8 @@ struct TodoOptions {
     difficulty: Option<String>,
     #[arg(long)]
     repeat_rule: Option<String>,
+    #[arg(long = "inferred-field", value_delimiter = ',')]
+    inferred_fields: Vec<String>,
 }
 
 #[derive(Args)]
@@ -762,6 +764,7 @@ impl TodoOptions {
             || self.size.is_some()
             || self.difficulty.is_some()
             || self.repeat_rule.is_some()
+            || !self.inferred_fields.is_empty()
     }
 
     fn body(self, common: CommonArgs, timezone: Option<&str>) -> Result<Value> {
@@ -782,6 +785,9 @@ impl TodoOptions {
         }
         if let Some(repeat_rule) = self.repeat_rule {
             value["repeat_rule"] = json!(repeat_rule);
+        }
+        if !self.inferred_fields.is_empty() {
+            value["inferred_fields"] = json!(self.inferred_fields);
         }
         if let Some(due) = self.due {
             match time::date(&due) {

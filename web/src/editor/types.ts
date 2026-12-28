@@ -1,5 +1,6 @@
 export type TaskSize = "short" | "medium" | "long";
 export type TaskDifficulty = "easy" | "hard";
+export type InferredField = "important" | "urgent" | "size" | "difficulty" | "repeat_rule";
 export type CaretMotionMode = "smooth" | "fast" | "gentle" | "instant";
 
 export interface ActionItemDraft {
@@ -26,6 +27,8 @@ export interface ActionItemDraft {
   list_slug?: string;
   goal_id?: string | null;
   tracked_item_id?: string | null;
+  /** Model-inferred attributes awaiting optional human confirmation or override. */
+  inferred_fields?: InferredField[];
 }
 
 export interface MarkdownSheetProps {

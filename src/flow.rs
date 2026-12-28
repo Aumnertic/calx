@@ -337,6 +337,7 @@ impl PublicFlowSnapshot {
     pub fn from_flow(snapshot: FlowSnapshot) -> Self {
         let sanitize_todo = |mut todo: Todo| -> Todo {
             todo.fields.notes.clear();
+            todo.fields.inferred_fields.clear();
             todo.source_ref = None;
             todo.external_id = None;
             todo

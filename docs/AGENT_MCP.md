@@ -37,6 +37,15 @@
 | `size` | `"short"` \| `"medium"` \| `"long"`（`"short"`） | 完成或推进一个有效里程碑所需的连续体量：<br>- `short`：碎片空档可做（`<30m` 级，如回邮件、交表格、小修小补）<br>- `medium`：小块连续专注（`30–75m` 级，如写一节文档、修明确 Bug）<br>- `long`：整块深度工作（`>=75m` 级，如设计方案、大重构、写论文） | **`size` 仅用于空档与时段匹配，绝不是倒计时**。在 `<30m` 空档 `long` 会被强烈抑制（`-4.0`），体量标大只会让碎片任务在短空档里消失。 |
 | `difficulty` | `"easy"` \| `"hard"`（`"easy"`） | 认知摩擦与起手阻力：`easy` 表示步骤清晰、低能量也能顺手做；`hard` 表示高认知负荷或起手阻力大。 | 耗时长不一定难（如机械整理可以是 `long` + `easy`）；短任务也可能高阻力（如构思关键邮件可以是 `short` + `hard`）。 |
 
+### 模型推断来源标记（`inferred_fields`）
+
+当用户未明确指定 `important`、`urgent`、`size`、`difficulty` 或 `repeat_rule` 时，Agent 应根据标题、正文与上下文主动推断合理值，而不是放任落回默认空值，并将所有由模型推断的字段名填入 `inferred_fields`：
+
+- **合法取值**：数组元素仅允许 `"important"`、`"urgent"`、`"size"`、`"difficulty"`、`"repeat_rule"`（写入时自动去重并按字典序规范化；未知字段名返回 `400`）。
+- **存量补齐**：对已有待办缺失或需补齐属性时，可通过 `todo_action(action="edit", patch={...})` 补写属性并同步写入对应的 `inferred_fields`。
+- **人类覆写自清理**：当人类（`actor = me`）通过编辑/确认补丁修改上述任意字段且未显式传入 `inferred_fields` 时，服务端会自动把被修改的字段从 `inferred_fields` 中移除；若显式传入 `inferred_fields`，则按传入列表校验并直接应用。
+- **隐私边界**：只读公开分享快照（`/v1/public/{token}/flow`）会自动清空 `inferred_fields`，不暴露内部助手推断痕迹。
+
 ### 重复习惯（`repeat_rule`）与反内疚生命周期
 
 - **何时设为习惯**：需要按日/按周反复执行而非做完即销的事项，设置 `repeat_rule`；一次性任务省略该字段或传 `null`。
@@ -84,6 +93,7 @@
       "urgent": false,
       "size": "medium",
       "difficulty": "hard",
+      "inferred_fields": ["size", "difficulty"],
       "due_date": "2026-12-29",
       "external_id": "pr-42-review-scoring",
       "source_ref": "github:Aumnertic/calx#42"
@@ -150,7 +160,7 @@
    - 同一 `day_type` 内窗口严禁重叠（按 `start_min` 排序后须满足 `prev.end_min <= curr.start_min`）。未覆盖分钟自动回退到内置 `fallback-free`（「自由时间」），无需铺满全天。
    - 7 项权重（`w_important`, `w_urgent`, `w_size_short`, `w_size_medium`, `w_size_long`, `w_diff_easy`, `w_diff_hard`）须为有限数值且在 `-10.0..=10.0` 范围内。
    - `id` 可选：保留已有 `id` 便于追踪，新增窗口可省略由服务端生成 UUIDv7。
-3. **合理权重量级**：推荐保持在 `-2.0` 到 `+2.5` 区间，与系统内置常量协同工作（逾期 `+3.0`、4h 内 `+2.2`、24h 内 `+1.5`、`<30m` 空档对 `long` `-4.0`、今日未启动习惯 `+0.4`）。设置过大的极端权重（如 `±10`）会淹没临期与空档约束。
+3. **合理权重量级**：推荐保持在 `-2.0` 到 `+2.5` 区间，与系统内置常量协同工作（逾期微调 `+0.3`、逾期与 24h 内截止自动提权 `effective_urgent`、`<30m` 空档对 `long` `-4.0`、今日未启动习惯 `+0.4`）。设置过大的极端权重（如 `±10`）会淹没临期与空档约束。
 
 **默认种子参考**：
 
@@ -229,7 +239,7 @@
 | | `time_profiles` | 读取 `workday`、`off_day` 与内置 `fallback` 时段配置。 |
 | | `set_time_profiles` | 原子替换指定 `day_type` 的非重叠时段配置。 |
 | **ActionItem（3.0 扩展）** | `todos` | 按状态、列表、父任务、目标、跟踪项或来源查询任务（含 4 属性与习惯字段）。 |
-| | `add_todo` / `propose_todo` | 创建已确认任务或 `tentative` 提案（支持 `important`, `urgent`, `size`, `difficulty`, `repeat_rule`）。 |
+| | `add_todo` / `propose_todo` | 创建已确认任务或 `tentative` 提案（支持 `important`, `urgent`, `size`, `difficulty`, `repeat_rule`, `inferred_fields`）。 |
 | | `todo_action` | 带 `version` 校验的状态与编辑操作：`edit`, `confirm`, `complete`, `reopen`, `cancel`, `dismiss`, `daily_done`, `daily_skip`。 |
 | **FixedEvent & 视角** | `agenda` / `free_slots` / `reminders` | 读日程汇总、多日连续空档与临期硬提醒。 |
 | | `events` / `add_event` / `propose_event` / `event_action` | 查询、创建、提案与操作硬日程（`edit`, `confirm`, `dismiss`, `cancel`, `restore`）。 |

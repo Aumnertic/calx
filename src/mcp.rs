@@ -144,10 +144,13 @@ const TOOLS: &[(&str, &str)] = &[
         "propose_event",
         "Create a tentative calendar event awaiting confirmation.",
     ),
-    ("add_todo", "Add a personal todo."),
+    (
+        "add_todo",
+        "Add a personal ActionItem directly (use when the user explicitly requests creating one; otherwise prefer propose_todo). When the user omits important, urgent, size, difficulty, or repeat_rule, infer sensible values from the task title, notes, and context rather than leaving defaults, and list every inferred field name in inferred_fields.",
+    ),
     (
         "propose_todo",
-        "Create a tentative todo awaiting confirmation.",
+        "Create a tentative ActionItem proposal awaiting user confirmation (default for agent-extracted tasks). When the user omits important, urgent, size, difficulty, or repeat_rule, infer sensible values from the task title, notes, and context rather than leaving defaults, and list every inferred field name in inferred_fields.",
     ),
     (
         "event_action",
@@ -155,7 +158,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "todo_action",
-        "Apply a version-checked edit, confirm, complete, reopen, cancel, dismiss, daily_done, or daily_skip to a todo.",
+        "Apply a version-checked edit, confirm, complete, reopen, cancel, dismiss, daily_done, or daily_skip to a todo. Use action=\"edit\" with patch to update fields or backfill missing attributes (important, urgent, size, difficulty, repeat_rule) on existing todos, listing every model-inferred field in inferred_fields.",
     ),
     (
         "flow",
@@ -239,9 +242,12 @@ fn tools() -> Vec<Value> {
                   "scheduled_event_id":{"type":"string"},"goal_id":{"type":"string"},"tracked_item_id":{"type":"string"},
                   "source_ref":{"type":"string"},"external_id":{"type":"string"},
                   "priority":{"type":"integer","minimum":0,"maximum":3},
-                  "important":{"type":"boolean"},"urgent":{"type":"boolean"},
-                  "size":{"enum":["short","medium","long"]},"difficulty":{"enum":["easy","hard"]},
-                  "repeat_rule":{"type":"string"}}),
+                  "important":{"type":"boolean","description":"Affects long-term goals, core deliverables, health, finances, or key milestones. Infer from context if omitted and include \"important\" in inferred_fields."},
+                  "urgent":{"type":"boolean","description":"Explicitly time-critical or blocking others right now. Do not mark true solely because due_date/due_at_ms is set (ranking auto-escalates overdue and <=24h items). Include \"urgent\" in inferred_fields if inferred."},
+                  "size":{"enum":["short","medium","long"],"description":"Contiguous effort block for gap/window matching (not a timer): short (<30m), medium (30-75m), long (>=75m). Infer from scope if omitted and include \"size\" in inferred_fields."},
+                  "difficulty":{"enum":["easy","hard"],"description":"Cognitive friction / activation resistance: easy (clear steps, low-energy friendly) vs hard (deep thinking or high resistance). Infer from task nature if omitted and include \"difficulty\" in inferred_fields."},
+                  "repeat_rule":{"type":"string","description":"Recurrence for repeating habits: daily, weekdays, weekends, workdays, offdays, or ISO weekday JSON array like \"[1,3,5]\". Omit or null for one-off tasks. Include \"repeat_rule\" in inferred_fields if inferred."},
+                  "inferred_fields":{"type":"array","items":{"enum":["important","urgent","size","difficulty","repeat_rule"]},"description":"List every field among important, urgent, size, difficulty, repeat_rule whose value you inferred from context rather than taking explicitly from the user. Human edits automatically clear overridden fields."}}),
                 vec!["title"],
             ),
             "event_action" => (
@@ -252,7 +258,8 @@ fn tools() -> Vec<Value> {
             "todo_action" => (
                 json!({"id":{"type":"string"},"version":{"type":"integer","minimum":1},
                   "action":{"enum":["edit","confirm","complete","reopen","cancel","dismiss","daily_done","daily_skip"]},
-                  "patch":{"type":"object"},"note":{"type":"string"},
+                  "patch":{"type":"object","description":"Fields to update on action=\"edit\" or \"confirm\" (including important, urgent, size, difficulty, repeat_rule, inferred_fields). Use action=\"edit\" to backfill missing attributes on existing todos and record model-inferred field names in inferred_fields."},
+                  "note":{"type":"string"},
                   "done":{"type":"boolean"},"skip":{"type":"boolean"},"date":{"type":"string","format":"date"}}),
                 vec!["id","action"],
             ),
@@ -578,6 +585,7 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                                     version,
                                     fields: patch,
                                 },
+                                actor,
                                 lists,
                             )?)
                         }
@@ -598,6 +606,7 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                                     note,
                                     patch,
                                 },
+                                actor,
                                 lists,
                             )?)
                         }

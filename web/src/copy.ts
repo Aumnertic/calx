@@ -93,23 +93,68 @@ function dateWord(date: string, today: string) {
   return `${monthOf(date)} 月 ${dayOfMonth(date)} 日`;
 }
 
+export interface TaskMetaPart {
+  text: string;
+  tone?: "warm";
+  inferred?: boolean;
+}
+
+function isReasonInferred(
+  reason: string,
+  todo: Todo,
+  ranked: RankedTodo | null,
+  inferred: ReadonlySet<string>,
+): boolean {
+  switch (reason) {
+    case "重要紧急":
+      return inferred.has("important") || (!ranked?.due_escalated && inferred.has("urgent"));
+    case "空档正好":
+    case "适合整块专注":
+      return inferred.has("size");
+    case "高能窗口匹配":
+      return inferred.has("difficulty");
+    case "轻快易起手":
+      return (todo.size === "short" && inferred.has("size")) || (todo.difficulty === "easy" && inferred.has("difficulty"));
+    case "重要事项":
+      return inferred.has("important");
+    case "紧急推进":
+      return !ranked?.due_escalated && inferred.has("urgent");
+    default:
+      return false;
+  }
+}
+
 /** One quiet line under a task title: two facts at most — why now, and how big/hard. */
-export function taskMeta(todo: Todo, ranked: RankedTodo | null, today: string, nowMs: number) {
-  const parts: { text: string; tone?: "warm" }[] = [];
+export function taskMeta(todo: Todo, ranked: RankedTodo | null, today: string, nowMs: number): TaskMetaPart[] {
+  const inferred = new Set<string>(todo.inferred_fields ?? []);
+  const parts: TaskMetaPart[] = [];
   const due = dueInfo(todo, today, nowMs);
   if (due) parts.push({ text: due.text, tone: due.tone === "warm" ? "warm" : undefined });
   else {
     const repeat = repeatWord(todo.repeat_rule);
-    if (repeat) parts.push({ text: repeat });
+    if (repeat) parts.push({ text: repeat, inferred: inferred.has("repeat_rule") || undefined });
     else {
       for (const reason of ranked?.reasons ?? []) {
         const word = reason in REASON_WORD ? REASON_WORD[reason] : reason;
-        if (word) { parts.push({ text: word }); break; }
+        if (word) {
+          parts.push({
+            text: word,
+            inferred: isReasonInferred(reason, todo, ranked, inferred) || undefined,
+          });
+          break;
+        }
+      }
+      if (parts.length === 0 && todo.important && inferred.has("important")) {
+        parts.push({ text: "重要", inferred: true });
       }
     }
   }
+  const isHard = todo.difficulty === "hard";
   const size = SIZE_WORD[(todo.size ?? "short") as keyof typeof SIZE_WORD];
-  parts.push({ text: todo.difficulty === "hard" ? "费脑" : size });
+  parts.push({
+    text: isHard ? "费脑" : size,
+    inferred: (isHard ? inferred.has("difficulty") : inferred.has("size")) || undefined,
+  });
   return parts.slice(0, 2);
 }
 
