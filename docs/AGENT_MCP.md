@@ -33,9 +33,9 @@
 | 属性 | 取值（默认） | 客观判定标准 | 常见误区 |
 | :--- | :--- | :--- | :--- |
 | `important` | `bool`（`false`） | 是否影响长期目标、核心交付、健康、财务或关键考试/节点。 | 不要把「很快到期的小杂事」混为 `important: true`。 |
-| `urgent` | `bool`（`false`） | 是否**显式加急**或正在阻塞他人/外部流程。 | **不要仅因存在 `due_date`/`due_at_ms` 就标 `urgent: true`**。打分引擎会在排序期对已逾期或 24h 内到期项自动置 `effective_urgent = true` 并加 `due_bonus`，且不污染落库的 `urgent`。 |
-| `size` | `"short"` \| `"medium"` \| `"long"`（`"short"`） | 预估耗时的时间量级（非精确工时）：<br>- `short`：分钟级（如回邮件、填表、随手杂务）<br>- `medium`：小时级（如写一节文档、修一个明确 Bug、备一次汇报）<br>- `long`：天级（如写论文、大重构、跨天持续推进的项目） | **`size` 只是量级标签，绝不是倒计时**；不要把分钟级小事标成 `medium` 或 `long`，否则在短空档/低耗时段会被抑制。 |
-| `difficulty` | `"easy"` \| `"hard"`（`"easy"`） | 认知摩擦与起手阻力：`easy` 表示步骤清晰、低能量也能顺手做；`hard` 表示高认知负荷或起手阻力大。 | 耗时长不一定难（如机械整理可以是 `long` + `easy`）；短任务也可能高阻力（如构思关键邮件可以是 `short` + `hard`）。 |
+| `urgent` | `bool`（`false`） | 是否**显式加急**或正在阻塞他人/外部流程。 | **不要仅因存在 `due_date`/`due_at_ms` 就标 `urgent: true`**。打分引擎会根据 `flow_settings` 中的动态提前量（默认：`short`/`medium` 为 24h，`long` 为 48h/2 天）在排序期自动置 `effective_urgent = true`，且不污染落库的 `urgent`。 |
+| `size` | `"short"` \| `"medium"` \| `"long"`（`"short"`） | 预估耗时的时间量级（与重要性正交，非倒计时）：<br>- `short`：分钟级（如回邮件、填表、随手处理）<br>- `medium`：小时级（如写一节文档、修一个明确 Bug、备一次汇报）<br>- `long`：天级（如写论文、大重构、跨天持续推进的项目） | **`size` 只是时间量级标签，不代表「不重要」也绝不是倒计时**；不要把分钟级任务标成 `medium` 或 `long`，否则在短空档/低耗时段会被抑制。 |
+| `difficulty` | `"easy"` \| `"hard"`（`"easy"`） | 执行与起手阻力（不限于脑力，也涵盖体力或心理抗拒）：`easy` 表示步骤清晰、低精力也能顺手开始；`hard` 表示投入门槛高、费劲或起手阻力大。 | 耗时长不一定费劲（如机械整理可以是 `long` + `easy`）；短任务也可能高阻力（如打维权电话、构思关键邮件可以是 `short` + `hard`）。 |
 
 ### 模型推断来源标记（`inferred_fields`）
 
@@ -119,7 +119,8 @@
 | `active_event` / `next_fixed_event` / `gap_mins` | 当前进行中的硬日程墙、下一硬日程及距其开始分钟数（`null` 表示今日剩余无硬日程） | `gap_mins == 0` 表示正处于硬日程中；`<30` 适合短平快收尾；`>=75` 或 `null` 适合整块推进。 |
 | `top3` & `rest` | 确定性排序后的推荐项，含 `score`, `effective_urgent`, `due_escalated`, `is_overdue`, `due_within_24h`, `is_unstarted_today_habit`, `reasons`, `reason` | 向用户建议时直接复用 `top3` 与 `reason`，保持与 Web 面板一致，避免另起一套冲突排序。 |
 | `completed_today` / `skipped_today` | 今日已打卡 / 已跳过的重复习惯 | `completed_today` 中的习惯仍处于 `status = "todo"`，用户若想加练仍可启动 `working` 会话。 |
-| `today_events` / `today_sessions` | 当日展开日程与 24/7 会话流水 | 用于复盘时间分布与确认已投入时长。 |
+| `today_events` / `today_sessions` / `today_sleep` | 当日展开日程、24/7 会话流水与重叠当日的睡眠记录 | 用于复盘时间分布、作息与确认已投入时长。 |
+| `settings` | 当前自动化设置 `FlowSettings`（公开分享快照会隐藏） | 了解临近截止自动加急阈值与移动端自动睡眠配置。 |
 | `pending_proposals` | `{ events: [...], todos: [...] }` | 适时汇总提醒用户确认或忽略，避免重复提交已有提案。 |
 
 > 需要跨多天查询空档排期时，继续使用 `GET /v1/free-slots` / MCP `free_slots`（注意 `free_slots` 将全天事件计为忙碌，而 `/v1/flow` 的日内 `gap_mins` 不被全天事件归零）。
@@ -230,7 +231,22 @@
 
 ---
 
-## 7. MCP 工具速查表
+## 7. 自动化设置与睡眠记录（`settings` / `update_settings` / `record_sleep`）
+
+- **自动化设置**：
+  - REST：`GET /v1/settings`、`PUT /v1/settings`（支持部分更新与全量回写，更新即推进 `change_clock` 触发 SSE）。
+  - MCP：`settings`（无参读取）、`update_settings`（部分或全量更新）。
+  - 字段约束：
+    - `auto_urgent_enabled`（默认 `true`）：开启后，打分期按任务 `size` 对应提前量（`auto_urgent_short_mins` 默认 `1440`、`auto_urgent_medium_mins` 默认 `1440`、`auto_urgent_long_mins` 默认 `2880`，范围 `60..=43200`）自动将临期或已逾期任务置为 `effective_urgent = true`（不改写落库的 `urgent`）；关闭后不再自动提权。
+    - `auto_sleep_enabled`（默认 `true`）、`expected_bedtime_min`（`0..=1439`，默认 `1380` 即 `23:00`）、`lie_in_bed_mins`（`0..=120`，默认 `15`）、`min_sleep_screen_off_mins`（`15..=720`，默认 `60`）、`alarm_snooze_filter_mins`（`0..=120`，默认 `20`）。
+- **睡眠记录**：
+  - REST：`POST /v1/sleep`（按 `external_id` 幂等 upsert，更新并推进 `change_clock`）、`GET /v1/sleep?from_ms=...&to_ms=...`（返回重叠区间的 `{"sessions": [...]}`）、`DELETE /v1/sleep/{id}`。
+  - MCP：`record_sleep`（必填 `screen_off_at_ms`、`wake_at_ms`，可选 `sleep_start_ms`、`lie_in_bed_mins`、`dismissed_alarm_count`、`source`、`external_id`）。
+  - 隐私边界：只读公开分享快照（`/v1/public/{token}/flow`）会保留 `today_sleep` 并清除 `external_id`，且不包含私有 `settings`。
+
+---
+
+## 8. MCP 工具速查表
 
 | 分类 | 工具名 | 说明 |
 | :--- | :--- | :--- |
@@ -238,6 +254,8 @@
 | | `flow_switch` | 原子切换 `working` / `resting` / `free` 会话。 |
 | | `time_profiles` | 读取 `workday`、`off_day` 与内置 `fallback` 时段配置。 |
 | | `set_time_profiles` | 原子替换指定 `day_type` 的非重叠时段配置。 |
+| | `settings` / `update_settings` | 读取或更新临近截止自动加急与自动睡眠检测配置。 |
+| | `record_sleep` | 写入或按 `external_id` 幂等更新睡眠会话。 |
 | **ActionItem（3.0 扩展）** | `todos` | 按状态、列表、父任务、目标、跟踪项或来源查询任务（含 4 属性与习惯字段）。 |
 | | `add_todo` / `propose_todo` | 创建已确认任务或 `tentative` 提案（支持 `important`, `urgent`, `size`, `difficulty`, `repeat_rule`, `inferred_fields`）。 |
 | | `todo_action` | 带 `version` 校验的状态与编辑操作：`edit`, `confirm`, `complete`, `reopen`, `cancel`, `dismiss`, `daily_done`, `daily_skip`。 |

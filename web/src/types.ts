@@ -60,6 +60,7 @@ export interface Todo {
   repeat_rule?: string | null;
   daily_done_date?: string | null;
   daily_skipped_date?: string | null;
+  deferred_until_ms?: number | null;
   inferred_fields?: InferredField[];
 }
 
@@ -148,6 +149,34 @@ export interface PendingProposals {
   todos: Todo[];
 }
 
+export interface FlowSettings {
+  auto_urgent_enabled: boolean;
+  auto_urgent_short_mins: number;
+  auto_urgent_medium_mins: number;
+  auto_urgent_long_mins: number;
+  auto_sleep_enabled: boolean;
+  expected_bedtime_min: number;
+  lie_in_bed_mins: number;
+  min_sleep_screen_off_mins: number;
+  alarm_snooze_filter_mins: number;
+  updated_at_ms?: number;
+}
+
+export type FlowSettingsInput = Omit<FlowSettings, "updated_at_ms">;
+
+export interface SleepSession {
+  id: string;
+  screen_off_at_ms: number;
+  sleep_start_ms: number;
+  wake_at_ms: number;
+  lie_in_bed_mins: number;
+  dismissed_alarm_count: number;
+  source: string;
+  external_id?: string | null;
+  created_at_ms?: number;
+  updated_at_ms?: number;
+}
+
 export interface FlowSnapshot {
   now_ms: number;
   date: string;
@@ -163,8 +192,11 @@ export interface FlowSnapshot {
   rest: RankedTodo[];
   completed_today: Todo[];
   skipped_today: Todo[];
+  deferred?: Todo[];
   today_events: CalEvent[];
   today_sessions: FocusSessionView[];
+  today_sleep?: SleepSession[];
+  settings?: FlowSettings;
   pending_proposals: PendingProposals;
   share_enabled?: boolean;
   read_only?: boolean;

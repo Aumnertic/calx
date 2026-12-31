@@ -1,7 +1,7 @@
 /* Plain-language copy: everything the user reads about time and tasks goes through here. */
 import type { CalEvent, FlowSnapshot, FocusSessionView, RankedTodo, Todo } from "./types";
 import { addDays, localParts, weekdayLabel, monthOf, dayOfMonth } from "./time";
-import { resolveLiveEvents } from "./model";
+import { resolveLiveEvents, type ViewModel } from "./model";
 
 /** 42:17 · 1:42:17 — the running clock. */
 export function fmtClock(totalSecs: number) {
@@ -24,7 +24,8 @@ export function fmtSpan(totalMins: number) {
 
 export const hhmm = (ms: number) => localParts(ms).time;
 
-export const SIZE_WORD = { short: "小事", medium: "中等", long: "大块" } as const;
+export const SIZE_WORD = { short: "分钟级", medium: "小时级", long: "天级" } as const;
+export const DIFFICULTY_WORD = { easy: "简单", hard: "困难" } as const;
 
 const REASON_WORD: Record<string, string | null> = {
   "已逾期": null, // the due label already says it
@@ -124,13 +125,39 @@ function isReasonInferred(
   }
 }
 
+function pastDateWord(date: string, today: string) {
+  const days = Math.round((Date.parse(today) - Date.parse(date)) / 86_400_000);
+  if (days <= 0) return "今天";
+  if (days === 1) return "昨天";
+  if (days === 2) return "前天";
+  if (days < 7) return weekdayLabel(date);
+  return `${monthOf(date)} 月 ${dayOfMonth(date)} 日`;
+}
+
+/** Calm A2 reminder when an item's planned defer date has already passed (never warm/urgent). */
+export function passedDeferInfo(todo: Todo, today: string, nowMs: number): string | null {
+  if (todo.deferred_until_ms == null || todo.deferred_until_ms > nowMs) return null;
+  const local = localParts(todo.deferred_until_ms);
+  if (local.date < today) return `原定${pastDateWord(local.date, today)}处理`;
+  if (local.date === today && nowMs - todo.deferred_until_ms >= 30 * 60_000 && local.time !== "09:00") {
+    return `原定 ${local.time} 处理`;
+  }
+  return null;
+}
+
 /** One quiet line under a task title: two facts at most — why now, and how big/hard. */
 export function taskMeta(todo: Todo, ranked: RankedTodo | null, today: string, nowMs: number): TaskMetaPart[] {
   const inferred = new Set<string>(todo.inferred_fields ?? []);
   const parts: TaskMetaPart[] = [];
   const due = dueInfo(todo, today, nowMs);
-  if (due) parts.push({ text: due.text, tone: due.tone === "warm" ? "warm" : undefined });
-  else {
+  const passedDefer = passedDeferInfo(todo, today, nowMs);
+  if (due && due.tone === "warm") {
+    parts.push({ text: due.text, tone: "warm" });
+  } else if (passedDefer) {
+    parts.push({ text: passedDefer });
+  } else if (due) {
+    parts.push({ text: due.text });
+  } else {
     const repeat = repeatWord(todo.repeat_rule);
     if (repeat) parts.push({ text: repeat, inferred: inferred.has("repeat_rule") || undefined });
     else {
@@ -152,10 +179,45 @@ export function taskMeta(todo: Todo, ranked: RankedTodo | null, today: string, n
   const isHard = todo.difficulty === "hard";
   const size = SIZE_WORD[(todo.size ?? "short") as keyof typeof SIZE_WORD];
   parts.push({
-    text: isHard ? "费脑" : size,
+    text: isHard ? DIFFICULTY_WORD.hard : size,
     inferred: (isHard ? inferred.has("difficulty") : inferred.has("size")) || undefined,
   });
   return parts.slice(0, 2);
+}
+
+/** Concise local target phrase for a postpone timestamp: "今天 19:00" / "明天 09:00" / "周五 09:00" / "1 月 4 日 09:00". */
+export function deferTargetLabel(untilMs: number, today: string): string {
+  const local = localParts(untilMs);
+  if (local.date === today) return `今天 ${local.time}`;
+  if (local.date === addDays(today, 1)) return `明天 ${local.time}`;
+  return `${dateWord(local.date, today)} ${local.time}`;
+}
+
+export function deferNote(untilMs: number, today: string): string {
+  return `推迟至 ${deferTargetLabel(untilMs, today)}`;
+}
+
+/** Live browser tab title: never mentions Aumnertic; shows current task when working, next task when free. */
+export function pageTitle(vm: ViewModel | null, readOnly: boolean): string {
+  if (!vm) return "calx";
+  if (vm.mode === "working") {
+    const active = vm.currentTodo?.title ?? vm.currentEvent?.title ?? vm.session?.label?.trim();
+    return active ? `${active} · calx` : "专注中 · calx";
+  }
+  if (vm.mode === "resting") {
+    return "休息中 · calx";
+  }
+  if (vm.mode === "event" && vm.activeEvent) {
+    return `${vm.activeEvent.title} · calx`;
+  }
+  // Free time: show the next thing to do (respecting read-only privacy by never exposing private todos).
+  if (!readOnly && vm.queue[0]) {
+    return `下一件：${vm.queue[0].todo.title} · calx`;
+  }
+  if (vm.nextFixedEvent) {
+    return `下一件：${vm.nextFixedEvent.title} · calx`;
+  }
+  return "自由时间 · calx";
 }
 
 /** "距「组会」还有 35 分钟" / "「组会」进行中，到 11:30" / null */

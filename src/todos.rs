@@ -47,6 +47,8 @@ pub struct TodoFields {
     #[serde(default)]
     pub daily_skipped_date: Option<String>,
     #[serde(default)]
+    pub deferred_until_ms: Option<i64>,
+    #[serde(default)]
     pub inferred_fields: Vec<String>,
 }
 
@@ -125,6 +127,13 @@ pub struct DailySkipRequest {
     #[serde(default = "default_true")]
     pub skip: bool,
     pub date: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeferRequest {
+    pub version: Option<i64>,
+    pub until_ms: Option<i64>,
 }
 
 /// Validate and canonicalize a `repeat_rule` value.
@@ -220,6 +229,9 @@ impl TodoFields {
         if let Some(skipped_date) = &self.daily_skipped_date {
             time::date(skipped_date)?;
         }
+        if let Some(until_ms) = self.deferred_until_ms {
+            time::timestamp(until_ms)?;
+        }
         self.inferred_fields =
             canonicalize_inferred_fields(std::mem::take(&mut self.inferred_fields))?;
         // Only new or moved todos are checked, so legacy rows stay editable.
@@ -309,6 +321,7 @@ impl Todo {
                 repeat_rule: row.get("repeat_rule")?,
                 daily_done_date: row.get("daily_done_date")?,
                 daily_skipped_date: row.get("daily_skipped_date")?,
+                deferred_until_ms: row.get("deferred_until_ms")?,
                 inferred_fields: db::decode(
                     row.get("inferred_fields_json")?,
                     row.as_ref().column_index("inferred_fields_json")?,
@@ -370,10 +383,10 @@ impl Todo {
         tx.prepare_cached(
             "INSERT INTO todos(id,list_slug,parent_id,source,external_id,source_ref,title,notes,due_date,
                  due_at_ms,scheduled_event_id,goal_id,tracked_item_id,status,priority,completed_at_ms,version,created_at_ms,updated_at_ms,
-                 important,urgent,size,difficulty,repeat_rule,daily_done_date,daily_skipped_date,inferred_fields_json)
+                 important,urgent,size,difficulty,repeat_rule,daily_done_date,daily_skipped_date,deferred_until_ms,inferred_fields_json)
              VALUES (:id,:list,:parent,:source,:external,:ref,:title,:notes,:date,:due,:event,:goal,:tracked,:status,
                  :priority,:completed,:version,:created,:updated,
-                 :important,:urgent,:size,:difficulty,:repeat_rule,:daily_done_date,:daily_skipped_date,:inferred_fields_json)
+                 :important,:urgent,:size,:difficulty,:repeat_rule,:daily_done_date,:daily_skipped_date,:deferred_until_ms,:inferred_fields_json)
              ON CONFLICT(id) DO UPDATE SET list_slug=excluded.list_slug,parent_id=excluded.parent_id,
                  title=excluded.title,notes=excluded.notes,due_date=excluded.due_date,due_at_ms=excluded.due_at_ms,
                  scheduled_event_id=excluded.scheduled_event_id,goal_id=excluded.goal_id,tracked_item_id=excluded.tracked_item_id,
@@ -381,7 +394,7 @@ impl Todo {
                  completed_at_ms=excluded.completed_at_ms,version=excluded.version,updated_at_ms=excluded.updated_at_ms,
                  important=excluded.important,urgent=excluded.urgent,size=excluded.size,difficulty=excluded.difficulty,
                  repeat_rule=excluded.repeat_rule,daily_done_date=excluded.daily_done_date,daily_skipped_date=excluded.daily_skipped_date,
-                 inferred_fields_json=excluded.inferred_fields_json"
+                 deferred_until_ms=excluded.deferred_until_ms,inferred_fields_json=excluded.inferred_fields_json"
         )?.execute(named_params! {
             ":id": self.id, ":list": f.list_slug, ":parent": f.parent_id, ":source": self.source,
             ":external": self.external_id, ":ref": self.source_ref, ":title": f.title, ":notes": f.notes,
@@ -391,7 +404,7 @@ impl Todo {
             ":created": self.created_at_ms, ":updated": self.updated_at_ms,
             ":important": f.important, ":urgent": f.urgent, ":size": f.size, ":difficulty": f.difficulty,
             ":repeat_rule": f.repeat_rule, ":daily_done_date": f.daily_done_date, ":daily_skipped_date": f.daily_skipped_date,
-            ":inferred_fields_json": inferred_fields_json,
+            ":deferred_until_ms": f.deferred_until_ms, ":inferred_fields_json": inferred_fields_json,
         })?;
         Ok(())
     }
@@ -446,6 +459,7 @@ pub fn edit(db: &Db, id: &str, edit: Edit, actor: Actor, lists: &Lists) -> Resul
         new.fields = apply_todo_patch(&old.fields, edit.fields, actor)?;
         new.fields.validate(tx, Some(id), Some(&old), lists)?;
         let old_title = old.fields.title.clone();
+        let old_deferred = old.fields.deferred_until_ms;
         let updated = change(tx, old, new)?;
         crate::flow::sync_working_label_for_todo_tx(
             tx,
@@ -454,6 +468,14 @@ pub fn edit(db: &Db, id: &str, edit: Edit, actor: Actor, lists: &Lists) -> Resul
             &updated.fields.title,
             updated.updated_at_ms,
         )?;
+        if updated.fields.deferred_until_ms != old_deferred
+            && updated
+                .fields
+                .deferred_until_ms
+                .is_some_and(|ts| ts > updated.updated_at_ms)
+        {
+            crate::flow::close_working_for_todo_tx(tx, &updated.id, updated.updated_at_ms)?;
+        }
         Ok(updated)
     })
 }
@@ -481,10 +503,12 @@ pub fn action(
             }
             ("complete", "todo") => {
                 new.completed_at_ms = Some(db::now_ms());
+                new.fields.deferred_until_ms = None;
                 "done"
             }
             ("reopen", "done") => {
                 new.completed_at_ms = None;
+                new.fields.deferred_until_ms = None;
                 "todo"
             }
             ("cancel", "todo" | "done" | "tentative") => {
@@ -576,6 +600,42 @@ pub fn daily_skip(
         let changed = new != old;
         let updated = change(tx, old, new)?;
         if request.skip && date == today {
+            let close_now = if changed {
+                updated.updated_at_ms
+            } else {
+                db::change_time(tx)?
+            };
+            crate::flow::close_working_for_todo_tx(tx, &updated.id, close_now)?;
+        }
+        Ok(updated)
+    })
+}
+
+pub fn defer(db: &Db, id: &str, request: DeferRequest) -> Result<Todo> {
+    if let Some(until_ms) = request.until_ms {
+        time::timestamp(until_ms)?;
+    }
+    db.write(|tx| {
+        let old = Todo::get(tx, id)?;
+        if let Some(v) = request.version {
+            version(v, old.version)?;
+        }
+        if old.status != "todo" {
+            return Err(Error::conflict(format!(
+                "cannot defer a {} todo",
+                old.status
+            )));
+        }
+        let mut new = old.clone();
+        new.fields.deferred_until_ms = request.until_ms;
+        let changed = new != old;
+        let updated = change(tx, old, new)?;
+        let now = if changed {
+            updated.updated_at_ms
+        } else {
+            db::now_ms()
+        };
+        if request.until_ms.is_some_and(|ts| ts > now) {
             let close_now = if changed {
                 updated.updated_at_ms
             } else {

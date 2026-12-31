@@ -7,6 +7,8 @@ use crate::{
     error::{Error, Result},
     events::{self, Event, EventQuery, Occurrence},
     goals::clean_optional_id,
+    settings::{self, FlowSettings},
+    sleep::{self, SleepSession},
     time,
     todos::{self, Todo, TodoQuery},
     workdays::{self, DayStatus},
@@ -305,8 +307,11 @@ pub struct FlowSnapshot {
     pub rest: Vec<RankedTodo>,
     pub completed_today: Vec<Todo>,
     pub skipped_today: Vec<Todo>,
+    pub deferred: Vec<Todo>,
     pub today_events: Vec<Occurrence>,
     pub today_sessions: Vec<FocusSessionView>,
+    pub today_sleep: Vec<SleepSession>,
+    pub settings: FlowSettings,
     pub pending_proposals: PendingProposals,
     pub share_enabled: bool,
 }
@@ -328,8 +333,10 @@ pub struct PublicFlowSnapshot {
     pub rest: Vec<RankedTodo>,
     pub completed_today: Vec<Todo>,
     pub skipped_today: Vec<Todo>,
+    pub deferred: Vec<Todo>,
     pub today_events: Vec<Occurrence>,
     pub today_sessions: Vec<FocusSessionView>,
+    pub today_sleep: Vec<SleepSession>,
     pub pending_proposals: PendingProposals,
 }
 
@@ -351,6 +358,10 @@ impl PublicFlowSnapshot {
             occ.event.source_ref = None;
             occ.event.external_id = None;
             occ
+        };
+        let sanitize_sleep = |mut session: SleepSession| -> SleepSession {
+            session.external_id = None;
+            session
         };
         Self {
             read_only: true,
@@ -379,12 +390,22 @@ impl PublicFlowSnapshot {
                 .into_iter()
                 .map(sanitize_todo)
                 .collect(),
+            deferred: snapshot
+                .deferred
+                .into_iter()
+                .map(sanitize_todo)
+                .collect(),
             today_events: snapshot
                 .today_events
                 .into_iter()
                 .map(sanitize_occurrence)
                 .collect(),
             today_sessions: snapshot.today_sessions,
+            today_sleep: snapshot
+                .today_sleep
+                .into_iter()
+                .map(sanitize_sleep)
+                .collect(),
             pending_proposals: PendingProposals::default(),
         }
     }
@@ -612,14 +633,20 @@ pub fn start(db: &Db, request: StartFlowRequest) -> Result<FlowSwitchResponse> {
     db.write(|tx| {
         let mut fallback_label = None::<String>;
         if let Some(tid) = todo_id.as_deref() {
-            let todo = Todo::get(tx, tid)?;
+            let mut todo = Todo::get(tx, tid)?;
             if todo.status != "todo" {
                 return Err(Error::conflict(format!(
                     "cannot start focus on a {} todo",
                     todo.status
                 )));
             }
-            fallback_label = Some(todo.fields.title);
+            fallback_label = Some(todo.fields.title.clone());
+            // Starting focus on a deferred item pulls it back to active immediately.
+            if todo.fields.deferred_until_ms.is_some() {
+                todo.fields.deferred_until_ms = None;
+                todo.advance(tx)?;
+                todo.save(tx)?;
+            }
         }
         if let Some(eid) = event_id.as_deref() {
             let event = Event::get(tx, eid)?;
@@ -922,6 +949,8 @@ pub fn snapshot_at(
         day_status,
         current_session_raw,
         today_sessions_raw,
+        today_sleep,
+        flow_settings,
         active_profile,
         soft_nudge,
         active_todos,
@@ -959,6 +988,8 @@ pub fn snapshot_at(
         )?;
 
         let today_sessions_raw = load_sessions_in_window(conn, day_start_ms, day_end_ms)?;
+        let today_sleep = sleep::list_in_window(conn, day_start_ms, day_end_ms)?;
+        let flow_settings = settings::get(conn)?;
 
         let active_todos = conn
             .prepare_cached("SELECT * FROM todos WHERE status = 'todo'")?
@@ -995,6 +1026,8 @@ pub fn snapshot_at(
             day_status,
             current_session_raw,
             today_sessions_raw,
+            today_sleep,
+            flow_settings,
             active_profile,
             soft_nudge,
             active_todos,
@@ -1047,7 +1080,7 @@ pub fn snapshot_at(
         .filter_map(|s| s.todo_id.clone())
         .collect();
 
-    let (top3, rest, mut completed_today, skipped_today) = rank_todos(
+    let (top3, rest, mut completed_today, skipped_today, deferred) = rank_todos(
         active_todos,
         target_date,
         &date_str,
@@ -1055,6 +1088,7 @@ pub fn snapshot_at(
         now_ms,
         &zone,
         &active_profile,
+        &flow_settings,
         gap_mins,
         &worked_today_todo_ids,
     )?;
@@ -1076,8 +1110,11 @@ pub fn snapshot_at(
         rest,
         completed_today,
         skipped_today,
+        deferred,
         today_events,
         today_sessions,
+        today_sleep,
+        settings: flow_settings,
         pending_proposals,
         share_enabled,
     })
@@ -1153,6 +1190,32 @@ fn compute_soft_nudge(
     })
 }
 
+fn is_due_date_within_lead(
+    due_date_str: &str,
+    target_date: Date,
+    now_ms: i64,
+    zone: &TimeZone,
+    lead_mins: i64,
+) -> Result<bool> {
+    let due = time::date(due_date_str)?;
+    if due < target_date {
+        return Ok(false);
+    }
+    if lead_mins == 1440 {
+        return Ok(due == target_date);
+    }
+    if lead_mins < 1440 {
+        if due != target_date {
+            return Ok(false);
+        }
+        let end_of_due = time::midnight(due.tomorrow().map_err(Error::invalid)?, zone)?;
+        return Ok(end_of_due <= now_ms.saturating_add(lead_mins * time::MINUTE_MS));
+    }
+    let lead_days = lead_mins / 1440;
+    let days_away = i64::from(target_date.until(due).map_err(Error::invalid)?.get_days());
+    Ok(days_away >= 0 && days_away <= lead_days)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn rank_todos(
     todos: Vec<Todo>,
@@ -1162,12 +1225,20 @@ pub fn rank_todos(
     now_ms: i64,
     zone: &TimeZone,
     profile: &ActiveTimeProfile,
+    settings: &FlowSettings,
     gap_mins: Option<i64>,
     worked_today_todo_ids: &HashSet<String>,
-) -> Result<(Vec<RankedTodo>, Vec<RankedTodo>, Vec<Todo>, Vec<Todo>)> {
+) -> Result<(
+    Vec<RankedTodo>,
+    Vec<RankedTodo>,
+    Vec<Todo>,
+    Vec<Todo>,
+    Vec<Todo>,
+)> {
     let mut eligible = Vec::new();
     let mut completed_today = Vec::new();
     let mut skipped_today = Vec::new();
+    let mut deferred = Vec::new();
 
     for todo in todos {
         if let Some(rule) = todo.fields.repeat_rule.as_deref() {
@@ -1183,11 +1254,25 @@ pub fn rank_todos(
                 continue;
             }
         }
+        if todo.fields.deferred_until_ms.is_some_and(|ts| ts > now_ms) {
+            deferred.push(todo);
+            continue;
+        }
         eligible.push(todo);
     }
 
     sort_completed_today(&mut completed_today);
     skipped_today.sort_by(|a, b| (Reverse(a.updated_at_ms), &a.id).cmp(&(Reverse(b.updated_at_ms), &b.id)));
+    deferred.sort_by(|a, b| {
+        (
+            a.fields.deferred_until_ms.unwrap_or(i64::MAX),
+            &a.id,
+        )
+            .cmp(&(
+                b.fields.deferred_until_ms.unwrap_or(i64::MAX),
+                &b.id,
+            ))
+    });
 
     struct Scored {
         ranked: RankedTodo,
@@ -1205,7 +1290,20 @@ pub fn rank_todos(
             .due_at_ms
             .is_some_and(|ts| ts >= now_ms && ts <= now_ms + DAY_MS)
             || f.due_date.as_deref().is_some_and(|d| d == today_date);
-        let due_escalated = is_overdue || due_within_24h;
+        let lead_mins = settings.lead_mins_for_size(&f.size);
+        let lead_ms = lead_mins * time::MINUTE_MS;
+        let due_within_lead = if let Some(ts) = f.due_at_ms {
+            ts >= now_ms && ts <= now_ms.saturating_add(lead_ms)
+        } else if let Some(d) = f.due_date.as_deref() {
+            is_due_date_within_lead(d, target_date, now_ms, zone, lead_mins)?
+        } else {
+            false
+        };
+        let due_escalated = if settings.auto_urgent_enabled {
+            is_overdue || due_within_lead
+        } else {
+            false
+        };
         let effective_urgent = f.urgent || due_escalated;
 
         // Light overdue tie-lift only; due proximity escalates `effective_urgent`
@@ -1254,7 +1352,7 @@ pub fn rank_todos(
 
         let due_tier = if is_overdue {
             0
-        } else if due_within_24h {
+        } else if due_within_24h || (settings.auto_urgent_enabled && due_within_lead) {
             1
         } else if f.due_at_ms.is_some() || f.due_date.is_some() {
             2
@@ -1276,6 +1374,7 @@ pub fn rank_todos(
             gap_mins,
             is_overdue,
             due_within_24h,
+            due_escalated,
             effective_urgent,
         );
         let reason = reasons.join(" · ");
@@ -1323,7 +1422,7 @@ pub fn rank_todos(
     } else {
         Vec::new()
     };
-    Ok((ranked, rest, completed_today, skipped_today))
+    Ok((ranked, rest, completed_today, skipped_today, deferred))
 }
 
 fn build_reasons(
@@ -1332,6 +1431,7 @@ fn build_reasons(
     gap_mins: Option<i64>,
     is_overdue: bool,
     due_within_24h: bool,
+    due_escalated: bool,
     effective_urgent: bool,
 ) -> Vec<String> {
     let mut reasons = Vec::with_capacity(2);
@@ -1346,6 +1446,9 @@ fn build_reasons(
     }
     if !is_overdue && due_within_24h {
         push("24h内截止");
+    }
+    if !is_overdue && due_escalated && !due_within_24h {
+        push("临近截止");
     }
     if f.important && effective_urgent {
         push("重要紧急");

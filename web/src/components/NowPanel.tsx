@@ -8,6 +8,7 @@ import { eventSpan, fmtSpan, hhmm, wallLine } from "../copy";
 import type { FlowSnapshot } from "../types";
 import { Back, Calendar, Check, Cup, Pencil, Play, Plus } from "./Icons";
 import { MenuButton, useServerNow, type MenuItem } from "./Menu";
+import { deferMenuEntries } from "./deferMenu";
 import "../now.css";
 
 interface Action { label: string; kicker?: string; icon?: ReactNode; onClick: () => void; primary?: boolean; className?: string }
@@ -96,6 +97,7 @@ export function NowPanel({ flow }: { flow: FlowSnapshot }) {
         );
       }
       menu.push({ label: "编辑这件事", icon: <Pencil />, onSelect: () => openEditSheet(currentTodo) });
+      menu.push(...deferMenuEntries(currentTodo, flow.date, now, flow.timezone));
     }
   } else if (mode === "resting" && session) {
     const rc = restClock(session, now);

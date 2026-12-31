@@ -1,8 +1,11 @@
 import { api, apiPublic, ApiError, listen, requestKey } from "./api";
+import { deferTargetLabel } from "./copy";
 import { getState, setState } from "./store";
 import type {
   ActionItemDraft,
   CalEvent,
+  FlowSettings,
+  FlowSettingsInput,
   FlowSnapshot,
   FlowSwitchResponse,
   FocusSessionView,
@@ -87,9 +90,12 @@ function nextBoundaryMs(flow: FlowSnapshot, nowMs: number): number {
     }
   }
 
-  // 4. Same-day due_at_ms todo boundaries (overdue transitions)
+  // 4. Same-day due_at_ms todo boundaries & deferred wakeup timestamps
   for (const r of [...flow.top3, ...flow.rest]) {
     if (r.todo.due_at_ms != null) pushFuture(r.todo.due_at_ms);
+  }
+  for (const t of flow.deferred ?? []) {
+    if (t.deferred_until_ms != null) pushFuture(t.deferred_until_ms);
   }
 
   return Math.min(...candidates);
@@ -123,6 +129,7 @@ function normalizeSnapshotLabels(snapshot: FlowSnapshot): FlowSnapshot {
   for (const r of snapshot.rest) todoTitles.set(r.todo.id, r.todo.title);
   for (const t of snapshot.completed_today) todoTitles.set(t.id, t.title);
   for (const t of snapshot.skipped_today) todoTitles.set(t.id, t.title);
+  for (const t of snapshot.deferred ?? []) todoTitles.set(t.id, t.title);
 
   const eventTitles = new Map<string, string>();
   for (const ev of snapshot.today_events) {
@@ -197,6 +204,7 @@ function patchTodoInFlow(flow: FlowSnapshot, saved: Todo): FlowSnapshot {
     rest: flow.rest.map((r) => (r.todo.id === saved.id ? { ...r, todo: saved } : r)),
     completed_today: flow.completed_today.map(replace),
     skipped_today: flow.skipped_today.map(replace),
+    deferred: (flow.deferred ?? []).map(replace),
   });
 }
 
@@ -226,6 +234,7 @@ function applySnapshot(snapshot: FlowSnapshot, extra: Partial<ReturnType<typeof 
     flow: normalized,
     pending: null,
     clockOffsetMs: normalized.now_ms - lastSnapshotAt,
+    ...(normalized.settings && !getState().settingsOpen ? { flowSettings: normalized.settings } : {}),
     ...extra,
   });
   scheduleBoundaryRefresh(normalized);
@@ -373,9 +382,9 @@ export function expireSession(notice = "", reloginUrl = "/auth/login") {
   staleWhileHidden = false;
   setState({
     authenticated: false, authChecked: true, reloginUrl, connection: "offline", ready: false, notice,
-    flow: null, flowBusy: false, pending: null, sheet: null, settingsOpen: false,
+    flow: null, flowBusy: false, pending: null, sheet: null, settingsOpen: false, helpOpen: false,
     upcomingOpen: false, upcomingLoading: false, upcomingEvents: [], upcomingWorkdays: [],
-    timeProfiles: null, shareLink: null, toast: null,
+    timeProfiles: null, flowSettings: null, shareLink: null, toast: null,
   });
 }
 
@@ -501,6 +510,39 @@ export async function markHabitSkip(todo: Todo, skip = true) {
   }
 }
 
+export async function deferTodo(todo: Todo, untilMs: number | null) {
+  if (!canWrite()) return;
+  const previousUntil = todo.deferred_until_ms ?? null;
+  try {
+    const updated = await api<Todo>(`/v1/todos/${encodeURIComponent(todo.id)}/defer`, {
+      method: "POST",
+      body: { version: todo.version, until_ms: untilMs },
+      key: requestKey(),
+    });
+    const baseDate = getState().flow?.date ?? today();
+    if (untilMs != null) {
+      toast(`已推迟「${todo.title}」到${deferTargetLabel(untilMs, baseDate)}`, async () => {
+        try {
+          await api(`/v1/todos/${encodeURIComponent(todo.id)}/defer`, {
+            method: "POST",
+            body: { version: updated.version, until_ms: previousUntil },
+            key: requestKey(),
+          });
+        } catch (err) {
+          report(err);
+        } finally {
+          queueRefresh(0);
+        }
+      });
+    } else {
+      toast(`「${todo.title}」已放回现在`);
+    }
+    queueRefresh(0);
+  } catch (error) {
+    report(error);
+  }
+}
+
 /* Deferred delete (cancel is terminal on the server, so undo must happen before commit). */
 const UNDO_MS = 6000;
 const pendingDeletes = new Map<string, { todo: Todo; timer: ReturnType<typeof setTimeout> }>();
@@ -561,6 +603,7 @@ export function findTodo(todoId: string | null | undefined): Todo | null {
     flow.rest.find((r) => r.todo.id === todoId)?.todo ??
     flow.completed_today.find((t) => t.id === todoId) ??
     flow.skipped_today.find((t) => t.id === todoId) ??
+    (flow.deferred ?? []).find((t) => t.id === todoId) ??
     null
   );
 }
@@ -571,7 +614,8 @@ export function todoToDraft(todo?: Todo | null, overrides?: Partial<ActionItemDr
   if (!todo) {
     return {
       title: "", notes: "", important: false, urgent: false, size: "short", difficulty: "easy",
-      repeat_rule: null, due_date: null, due_at_ms: null, list_slug: "inbox", goal_id: null, tracked_item_id: null,
+      repeat_rule: null, due_date: null, due_at_ms: null, deferred_until_ms: null,
+      list_slug: "inbox", goal_id: null, tracked_item_id: null,
       inferred_fields: [],
       ...overrides,
     };
@@ -588,6 +632,7 @@ export function todoToDraft(todo?: Todo | null, overrides?: Partial<ActionItemDr
     repeat_rule: todo.repeat_rule ?? null,
     due_date: todo.due_date ?? null,
     due_at_ms: todo.due_at_ms ?? null,
+    deferred_until_ms: todo.deferred_until_ms ?? null,
     list_slug: todo.list_slug || "inbox",
     goal_id: todo.goal_id ?? null,
     tracked_item_id: todo.tracked_item_id ?? null,
@@ -621,6 +666,7 @@ function draftToTodoPayload(draft: ActionItemDraft, isEdit: boolean): Record<str
     repeat_rule: draft.repeat_rule,
     due_date: draft.due_at_ms != null ? null : draft.due_date,
     due_at_ms: draft.due_at_ms,
+    deferred_until_ms: draft.deferred_until_ms ?? null,
     list_slug: draft.list_slug?.trim() || "inbox",
     goal_id: draft.goal_id ?? null,
     tracked_item_id: draft.tracked_item_id ?? null,
@@ -696,17 +742,18 @@ export async function deleteFromSheet() {
   deleteTodo(todo);
 }
 
-/* ── Settings (time windows · appearance · share) ────────── */
+/* ── Settings (time windows · automation · appearance · share) */
 
 export async function openSettings() {
   if (!canWrite()) return;
   setState({ settingsOpen: true });
   try {
-    const [profiles, shareLink] = await Promise.all([
+    const [profiles, shareLink, flowSettings] = await Promise.all([
       api<TimeProfilesResponse>("/v1/time-profiles"),
       api<ShareLinkResponse>("/v1/share-link").catch(() => ({ enabled: false, path: null })),
+      api<FlowSettings>("/v1/settings"),
     ]);
-    setState({ timeProfiles: profiles, shareLink });
+    setState({ timeProfiles: profiles, shareLink, flowSettings });
   } catch (error) {
     report(error);
   }
@@ -714,6 +761,20 @@ export async function openSettings() {
 
 export function closeSettings() {
   setState({ settingsOpen: false });
+}
+
+/* ── Help / Guide sheet ──────────────────────────────────── */
+
+export function openHelp() {
+  setState({ helpOpen: true });
+}
+
+export function closeHelp() {
+  setState({ helpOpen: false });
+}
+
+export function toggleHelp() {
+  setState((s) => ({ helpOpen: !s.helpOpen }));
 }
 
 /* ── Upcoming 14-day overview ────────────────────────────── */
@@ -781,6 +842,30 @@ export async function saveTimeProfiles(dayType: TimeProfileDayType, profiles: Ti
     });
     setState({ timeProfiles: updated });
     toast(dayType === "workday" ? "工作日时段已保存" : "休息日时段已保存");
+    queueRefresh(0);
+    return null;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      expireSession("登录已过期，请重新登录。");
+      return null;
+    }
+    return error instanceof Error ? error.message : "保存失败";
+  }
+}
+
+export async function saveFlowSettings(input: FlowSettingsInput): Promise<string | null> {
+  if (!canWrite()) return "当前为只读模式";
+  try {
+    const updated = await api<FlowSettings>("/v1/settings", {
+      method: "PUT",
+      body: input,
+      key: requestKey(),
+    });
+    setState((s) => ({
+      flowSettings: updated,
+      flow: s.flow ? { ...s.flow, settings: updated } : s.flow,
+    }));
+    toast("自动化设置已保存");
     queueRefresh(0);
     return null;
   } catch (error) {

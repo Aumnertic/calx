@@ -502,6 +502,39 @@
   background: color-mix(in srgb, var(--cs-today) 16%, transparent);
 }
 
+.calx-sheet__due-chip[data-warn="true"] {
+  background: color-mix(in srgb, var(--due, var(--warn, var(--cs-warn))) 16%, var(--inset, var(--cs-inset)));
+  border-color: color-mix(in srgb, var(--due, var(--warn, var(--cs-warn))) 52%, var(--edge, var(--cs-edge)));
+}
+
+.calx-sheet__due-chip[data-warn="true"] .calx-sheet__due-trigger,
+.calx-sheet__due-chip[data-warn="true"] .calx-sheet__due-clear {
+  color: var(--due, var(--warn, var(--cs-warn)));
+}
+
+.calx-sheet__due-chip[data-warn="true"] .calx-sheet__due-clear:hover {
+  background: color-mix(in srgb, var(--due, var(--warn, var(--cs-warn))) 18%, transparent);
+}
+
+.calx-sheet__defer-warn-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--due, var(--warn, var(--cs-warn)));
+}
+
+.calx-sheet__defer-warn {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--due, var(--warn, var(--cs-warn))) 12%, var(--inset, var(--cs-page)));
+  border: 1px solid color-mix(in srgb, var(--due, var(--warn, var(--cs-warn))) 32%, var(--edge, var(--cs-edge)));
+  color: var(--due, var(--warn, var(--cs-warn)));
+  font-size: 11.5px;
+  line-height: 1.48;
+}
+
 .calx-sheet__popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -517,7 +550,13 @@
 
 .calx-sheet__popover--due {
   min-width: 226px;
+  max-width: min(252px, calc(100vw - 36px));
   padding: 10px;
+}
+
+.calx-sheet__popover[data-align="end"] {
+  left: auto;
+  right: 0;
 }
 
 .calx-sheet__popover-list {

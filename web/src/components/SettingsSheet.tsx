@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useCal } from "../store";
-import { closeSettings, saveTimeProfiles, toast } from "../actions";
+import { closeSettings, saveFlowSettings, saveTimeProfiles, toast } from "../actions";
 import { Sheet } from "./Sheet";
 import { clock } from "../time";
 import {
@@ -15,10 +15,11 @@ import {
   THEME_PRESETS,
   type ThemeMode,
 } from "../theme";
-import type { TimeProfile, TimeProfileDayType, TimeProfileInput } from "../types";
+import type { FlowSettings, TimeProfile, TimeProfileDayType, TimeProfileInput } from "../types";
 import {
   ArrowUpRight,
   Check,
+  Clock,
   Link,
   Copy,
   Moon,
@@ -30,7 +31,7 @@ import {
   Trash,
 } from "./Icons";
 
-type SheetTab = "profiles" | "appearance" | "share";
+type SheetTab = "profiles" | "automation" | "appearance" | "share";
 
 interface DraftRow {
   key: string;
@@ -72,6 +73,368 @@ function toMin(hhmm: string): number | null {
 function fromMin(min: number): string {
   if (min >= 1440) return "24:00";
   return clock(Math.max(0, min));
+}
+
+function toBedtimeMin(hhmm: string): number | null {
+  const m = hhmm.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function minsToHoursInput(mins: number): string {
+  const hours = mins / 60;
+  return Number.isInteger(hours) ? String(hours) : String(Number(hours.toFixed(2)));
+}
+
+function formatHoursHint(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "需在 1 – 720 小时之间";
+  const hours = Number(trimmed);
+  if (!Number.isFinite(hours) || hours < 1 || hours > 720) return "需在 1 – 720 小时之间";
+  const rounded = Number(hours.toFixed(1));
+  if (rounded >= 24) {
+    const days = rounded / 24;
+    const dayStr = Number.isInteger(days) ? String(days) : String(Number(days.toFixed(1)));
+    return `${rounded} 小时（${dayStr} 天）`;
+  }
+  return `${rounded} 小时`;
+}
+
+function parseHoursToMins(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const hours = Number(trimmed);
+  if (!Number.isFinite(hours)) return null;
+  const mins = Math.round(hours * 60);
+  if (mins < 60 || mins > 43200) return null;
+  return mins;
+}
+
+function parseBoundedInt(raw: string, min: number, max: number): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max) return null;
+  return n;
+}
+
+interface AutomationDraft {
+  auto_urgent_enabled: boolean;
+  short_hours: string;
+  medium_hours: string;
+  long_hours: string;
+  auto_sleep_enabled: boolean;
+  expected_bedtime: string;
+  lie_in_bed_mins: string;
+  min_sleep_screen_off_mins: string;
+  alarm_snooze_filter_mins: string;
+}
+
+function toAutomationDraft(settings: FlowSettings): AutomationDraft {
+  return {
+    auto_urgent_enabled: settings.auto_urgent_enabled,
+    short_hours: minsToHoursInput(settings.auto_urgent_short_mins),
+    medium_hours: minsToHoursInput(settings.auto_urgent_medium_mins),
+    long_hours: minsToHoursInput(settings.auto_urgent_long_mins),
+    auto_sleep_enabled: settings.auto_sleep_enabled,
+    expected_bedtime: clock(Math.max(0, Math.min(1439, settings.expected_bedtime_min))),
+    lie_in_bed_mins: String(settings.lie_in_bed_mins),
+    min_sleep_screen_off_mins: String(settings.min_sleep_screen_off_mins),
+    alarm_snooze_filter_mins: String(settings.alarm_snooze_filter_mins),
+  };
+}
+
+function ToggleSwitch({
+  id,
+  checked,
+  label,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  label: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className="switch"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="switch-thumb" aria-hidden="true" />
+    </button>
+  );
+}
+
+function AutomationSection() {
+  const flowSettings = useCal((s) => s.flowSettings);
+  const [draft, setDraft] = useState<AutomationDraft | null>(() =>
+    flowSettings ? toAutomationDraft(flowSettings) : null,
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!flowSettings) return;
+    setDraft(toAutomationDraft(flowSettings));
+    setError(null);
+  }, [flowSettings]);
+
+  const patch = (next: Partial<AutomationDraft>) => {
+    setDraft((prev) => (prev ? { ...prev, ...next } : prev));
+    setError(null);
+  };
+
+  const handleSave = async () => {
+    if (!draft) return;
+    setError(null);
+
+    const shortMins = parseHoursToMins(draft.short_hours);
+    if (shortMins === null) {
+      setError("「分钟级」提前加急时长需在 1 到 720 小时（30 天）之间。");
+      return;
+    }
+    const mediumMins = parseHoursToMins(draft.medium_hours);
+    if (mediumMins === null) {
+      setError("「小时级」提前加急时长需在 1 到 720 小时（30 天）之间。");
+      return;
+    }
+    const longMins = parseHoursToMins(draft.long_hours);
+    if (longMins === null) {
+      setError("「天级」提前加急时长需在 1 到 720 小时（30 天）之间。");
+      return;
+    }
+    const bedtimeMin = toBedtimeMin(draft.expected_bedtime);
+    if (bedtimeMin === null) {
+      setError("期望睡觉时间格式请使用 HH:MM（00:00 – 23:59）。");
+      return;
+    }
+    const lieInBedMins = parseBoundedInt(draft.lie_in_bed_mins, 0, 120);
+    if (lieInBedMins === null) {
+      setError("躺床入睡时长需为 0 到 120 之间的整数分钟。");
+      return;
+    }
+    const minScreenOffMins = parseBoundedInt(draft.min_sleep_screen_off_mins, 15, 720);
+    if (minScreenOffMins === null) {
+      setError("最短息屏判定需为 15 到 720 之间的整数分钟。");
+      return;
+    }
+    if (lieInBedMins >= minScreenOffMins) {
+      setError("躺床入睡时长需小于最短息屏判定时长。");
+      return;
+    }
+    const alarmSnoozeMins = parseBoundedInt(draft.alarm_snooze_filter_mins, 0, 120);
+    if (alarmSnoozeMins === null) {
+      setError("闹钟回笼觉过滤窗口需为 0 到 120 之间的整数分钟。");
+      return;
+    }
+
+    setSaving(true);
+    const err = await saveFlowSettings({
+      auto_urgent_enabled: draft.auto_urgent_enabled,
+      auto_urgent_short_mins: shortMins,
+      auto_urgent_medium_mins: mediumMins,
+      auto_urgent_long_mins: longMins,
+      auto_sleep_enabled: draft.auto_sleep_enabled,
+      expected_bedtime_min: bedtimeMin,
+      lie_in_bed_mins: lieInBedMins,
+      min_sleep_screen_off_mins: minScreenOffMins,
+      alarm_snooze_filter_mins: alarmSnoozeMins,
+    });
+    setSaving(false);
+    if (err) setError(err);
+  };
+
+  if (!draft) {
+    return (
+      <section className="tp-section">
+        <p className="tp-loading">正在读取…</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="tp-section auto-section">
+      <div className="auto-card">
+        <div className="auto-card-head">
+          <div className="auto-card-title-wrap">
+            <label htmlFor="toggle-auto-urgent" className="auto-card-title">
+              临近截止自动加急
+            </label>
+            <p className="auto-card-desc">
+              仅在排序时动态生效，不会修改任务本身保存的手动紧急标记；关闭后只按手动勾选的紧急状态排序。
+            </p>
+          </div>
+          <ToggleSwitch
+            id="toggle-auto-urgent"
+            checked={draft.auto_urgent_enabled}
+            label="临近截止自动加急"
+            onChange={(next) => patch({ auto_urgent_enabled: next })}
+          />
+        </div>
+
+        <div className="auto-urgent-grid" data-disabled={!draft.auto_urgent_enabled || undefined}>
+          {(
+            [
+              ["short_hours", "分钟级", "auto-urgent-short", "24"],
+              ["medium_hours", "小时级", "auto-urgent-medium", "24"],
+              ["long_hours", "天级", "auto-urgent-long", "48"],
+            ] as const
+          ).map(([field, label, inputId, placeholder]) => (
+            <div key={field} className="auto-field">
+              <div className="auto-field-meta">
+                <label htmlFor={inputId} className="auto-field-label">
+                  {label}
+                </label>
+                <span className="auto-field-hint">{formatHoursHint(draft[field])}</span>
+              </div>
+              <div className="auto-input-unit">
+                <input
+                  id={inputId}
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="720"
+                  inputMode="decimal"
+                  disabled={!draft.auto_urgent_enabled}
+                  value={draft[field]}
+                  placeholder={placeholder}
+                  onChange={(e) => patch({ [field]: e.target.value })}
+                />
+                <span>小时</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="auto-card">
+        <div className="auto-card-head">
+          <div className="auto-card-title-wrap">
+            <label htmlFor="toggle-auto-sleep" className="auto-card-title">
+              手机端自动记录睡眠
+            </label>
+            <p className="auto-card-desc">
+              睡眠时长 = 总息屏时长 − 躺床时间，自动过滤期望睡觉前后的正常息屏及闹钟回笼觉。
+            </p>
+          </div>
+          <ToggleSwitch
+            id="toggle-auto-sleep"
+            checked={draft.auto_sleep_enabled}
+            label="手机端自动记录睡眠"
+            onChange={(next) => patch({ auto_sleep_enabled: next })}
+          />
+        </div>
+
+        <div className="auto-sleep-grid" data-disabled={!draft.auto_sleep_enabled || undefined}>
+          <div className="auto-field">
+            <label htmlFor="auto-bedtime" className="auto-field-label">
+              期望睡觉时间
+            </label>
+            <div className="auto-input-unit">
+              <input
+                id="auto-bedtime"
+                type="text"
+                inputMode="numeric"
+                maxLength={5}
+                disabled={!draft.auto_sleep_enabled}
+                value={draft.expected_bedtime}
+                placeholder="23:00"
+                onChange={(e) => patch({ expected_bedtime: e.target.value })}
+              />
+            </div>
+            <span className="auto-field-hint">24 小时制 HH:MM，默认 23:00</span>
+          </div>
+
+          <div className="auto-field">
+            <label htmlFor="auto-lie-in-bed" className="auto-field-label">
+              躺床入睡时长
+            </label>
+            <div className="auto-input-unit">
+              <input
+                id="auto-lie-in-bed"
+                type="number"
+                step="1"
+                min="0"
+                max="120"
+                inputMode="numeric"
+                disabled={!draft.auto_sleep_enabled}
+                value={draft.lie_in_bed_mins}
+                placeholder="15"
+                onChange={(e) => patch({ lie_in_bed_mins: e.target.value })}
+              />
+              <span>分钟</span>
+            </div>
+            <span className="auto-field-hint">从息屏中扣除，默认 15 分钟</span>
+          </div>
+
+          <div className="auto-field">
+            <label htmlFor="auto-min-screen-off" className="auto-field-label">
+              最短息屏判定
+            </label>
+            <div className="auto-input-unit">
+              <input
+                id="auto-min-screen-off"
+                type="number"
+                step="5"
+                min="15"
+                max="720"
+                inputMode="numeric"
+                disabled={!draft.auto_sleep_enabled}
+                value={draft.min_sleep_screen_off_mins}
+                placeholder="60"
+                onChange={(e) => patch({ min_sleep_screen_off_mins: e.target.value })}
+              />
+              <span>分钟</span>
+            </div>
+            <span className="auto-field-hint">低于此时长不计入睡眠</span>
+          </div>
+
+          <div className="auto-field">
+            <label htmlFor="auto-snooze-filter" className="auto-field-label">
+              闹钟回笼觉过滤窗口
+            </label>
+            <div className="auto-input-unit">
+              <input
+                id="auto-snooze-filter"
+                type="number"
+                step="5"
+                min="0"
+                max="120"
+                inputMode="numeric"
+                disabled={!draft.auto_sleep_enabled}
+                value={draft.alarm_snooze_filter_mins}
+                placeholder="20"
+                onChange={(e) => patch({ alarm_snooze_filter_mins: e.target.value })}
+              />
+              <span>分钟</span>
+            </div>
+            <span className="auto-field-hint">闹钟后短时亮屏再睡自动合并</span>
+          </div>
+        </div>
+      </div>
+
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      <div className="tp-save-row">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={saving}
+          onClick={() => void handleSave()}
+        >
+          {saving ? "保存中…" : "保存自动化设置"}
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function toDraftRows(profiles: TimeProfile[]): DraftRow[] {
@@ -360,7 +723,14 @@ function SettingsBody() {
   return (
     <div className="tp-sheet">
       <div className="seg tp-head-tabs" role="tablist" aria-label="设置分类">
-        {([["profiles", "时段", <Sliders key="i" />], ["appearance", "外观", <Palette key="i" />], ["share", "共享", <Link key="i" />]] as const).map(([key, label, icon]) => (
+        {(
+          [
+            ["profiles", "时段", <Sliders key="i" />],
+            ["automation", "自动化", <Clock key="i" />],
+            ["appearance", "外观", <Palette key="i" />],
+            ["share", "共享", <Link key="i" />],
+          ] as const
+        ).map(([key, label, icon]) => (
           <button key={key} type="button" role="tab" aria-selected={activeTab === key} className="seg-btn" onClick={() => setActiveTab(key)}>
             {icon}{label}
           </button>
@@ -368,7 +738,9 @@ function SettingsBody() {
       </div>
 
       <div className="tp-sheet-body">
-        {activeTab === "appearance" ? (
+        {activeTab === "automation" ? (
+          <AutomationSection />
+        ) : activeTab === "appearance" ? (
           <AppearanceSection />
         ) : activeTab === "profiles" ? (
           <>
@@ -471,11 +843,11 @@ function SettingsBody() {
                                 [
                                   ["w_important", "重要的"],
                                   ["w_urgent", "急的"],
-                                  ["w_size_short", "小事"],
-                                  ["w_size_medium", "中等"],
-                                  ["w_size_long", "大块"],
-                                  ["w_diff_easy", "轻松的"],
-                                  ["w_diff_hard", "费脑的"],
+                                  ["w_size_short", "分钟级"],
+                                  ["w_size_medium", "小时级"],
+                                  ["w_size_long", "天级"],
+                                  ["w_diff_easy", "简单的"],
+                                  ["w_diff_hard", "困难的"],
                                 ] as const
                               ).map(([field, label]) => (
                                 <label key={field} className="tp-weight-field">

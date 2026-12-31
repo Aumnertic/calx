@@ -24,6 +24,8 @@ export interface ActionItemDraft {
   due_date: string | null;
   /** UTC epoch ms or null (mutually exclusive with due_date). */
   due_at_ms: number | null;
+  /** Optional UTC epoch ms to postpone this item without altering due_date/due_at_ms. */
+  deferred_until_ms?: number | null;
   list_slug?: string;
   goal_id?: string | null;
   tracked_item_id?: string | null;

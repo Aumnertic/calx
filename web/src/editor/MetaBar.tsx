@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { addDays, getZone, instant, localParts, weekdayIndex } from "../time";
 import type { ActionItemDraft, InferredField, TaskDifficulty, TaskSize } from "./types";
 
 const INFERRED_PILL_TIP = "助手推测 · 点击确认或修改";
@@ -7,20 +8,20 @@ export interface MetaBarProps {
   draft: ActionItemDraft;
   readOnly?: boolean;
   /** Controlled open popover state so Esc layered dismissal can close it cleanly. */
-  activePopover: "repeat" | "due" | null;
-  onActivePopoverChange: (next: "repeat" | "due" | null) => void;
+  activePopover: "repeat" | "due" | "defer" | null;
+  onActivePopoverChange: (next: "repeat" | "due" | "defer" | null) => void;
   onChange: (patch: Partial<ActionItemDraft>) => void;
 }
 
 const SIZE_OPTIONS: readonly { value: TaskSize; label: string }[] = [
-  { value: "short", label: "小事" },
-  { value: "medium", label: "中等" },
-  { value: "long", label: "大块" },
+  { value: "short", label: "分钟级" },
+  { value: "medium", label: "小时级" },
+  { value: "long", label: "天级" },
 ];
 
 const DIFFICULTY_OPTIONS: readonly { value: TaskDifficulty; label: string }[] = [
-  { value: "easy", label: "轻松" },
-  { value: "hard", label: "费脑" },
+  { value: "easy", label: "简单" },
+  { value: "hard", label: "困难" },
 ];
 
 const REPEAT_PRESETS: readonly { value: string | null; label: string }[] = [
@@ -71,18 +72,11 @@ export function formatRepeatRuleLabel(rule: string | null): string {
   return rule;
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function formatDueChip(dueDate: string | null, dueAtMs: number | null): string | null {
+function formatDueChip(dueDate: string | null, dueAtMs: number | null, tz: string): string | null {
   if (dueAtMs !== null && Number.isFinite(dueAtMs)) {
-    const dt = new Date(dueAtMs);
-    const month = pad2(dt.getMonth() + 1);
-    const day = pad2(dt.getDate());
-    const hour = pad2(dt.getHours());
-    const min = pad2(dt.getMinutes());
-    return `${month}/${day} ${hour}:${min}`;
+    const p = localParts(dueAtMs, tz);
+    const [, month, day] = p.date.split("-");
+    return `${month}/${day} ${p.time}`;
   }
   if (dueDate) {
     return dueDate;
@@ -90,14 +84,51 @@ function formatDueChip(dueDate: string | null, dueAtMs: number | null): string |
   return null;
 }
 
-function toDatetimeLocalValue(ms: number): string {
-  const dt = new Date(ms);
-  return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}T${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+function toDatetimeLocalValue(ms: number, tz: string): string {
+  const p = localParts(ms, tz);
+  return `${p.date}T${p.time}`;
 }
 
-function todayDateString(): string {
-  const dt = new Date();
-  return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+function parseDatetimeLocalValue(value: string, tz: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const [date, rawTime] = trimmed.split("T");
+  const time = rawTime?.slice(0, 5);
+  if (date && time && /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time)) {
+    try {
+      return instant(date, time, tz, true);
+    } catch {
+      return null;
+    }
+  }
+  const ts = new Date(trimmed).getTime();
+  return Number.isFinite(ts) ? ts : null;
+}
+
+function todayDateString(tz: string): string {
+  return localParts(Date.now(), tz).date;
+}
+
+function isDeferPastDeadline(
+  deferMs: number | null | undefined,
+  dueDate: string | null,
+  dueAtMs: number | null,
+  tz: string,
+): boolean {
+  if (deferMs == null || !Number.isFinite(deferMs)) return false;
+  if (dueAtMs !== null && Number.isFinite(dueAtMs)) {
+    return deferMs > dueAtMs;
+  }
+  const trimmedDue = dueDate?.trim();
+  if (trimmedDue) {
+    try {
+      const nextMidnight = instant(addDays(trimmedDue, 1), "00:00", tz, true);
+      return deferMs >= nextMidnight;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function MetaBar({
@@ -110,12 +141,32 @@ export function MetaBar({
   const barRef = useRef<HTMLDivElement | null>(null);
   const repeatMenuId = useId();
   const dueMenuId = useId();
+  const deferMenuId = useId();
 
   const customDays = parseCustomWeekdays(draft.repeat_rule);
   const [customExpanded, setCustomExpanded] = useState(Boolean(customDays));
   const [dueMode, setDueMode] = useState<"date" | "datetime">(
     draft.due_at_ms !== null ? "datetime" : "date",
   );
+  const [popoverAlign, setPopoverAlign] = useState<"start" | "end">("start");
+
+  const togglePopover = (kind: "repeat" | "due" | "defer", triggerEl: HTMLElement) => {
+    if (activePopover === kind) {
+      onActivePopoverChange(null);
+      return;
+    }
+    const bar = barRef.current;
+    if (bar) {
+      const barRect = bar.getBoundingClientRect();
+      const btnRect = triggerEl.getBoundingClientRect();
+      const spaceRight = barRect.right - btnRect.left;
+      const spaceLeft = btnRect.right - barRect.left;
+      setPopoverAlign(spaceRight < 256 && spaceLeft > spaceRight ? "end" : "start");
+    } else {
+      setPopoverAlign("start");
+    }
+    onActivePopoverChange(kind);
+  };
 
   useEffect(() => {
     if (customDays) {
@@ -142,7 +193,8 @@ export function MetaBar({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [activePopover, onActivePopoverChange]);
 
-  const dueLabel = formatDueChip(draft.due_date, draft.due_at_ms);
+  const tz = getZone();
+  const dueLabel = formatDueChip(draft.due_date, draft.due_at_ms, tz);
   const repeatLabel = formatRepeatRuleLabel(draft.repeat_rule);
   const inferredSet = new Set<InferredField>(draft.inferred_fields ?? []);
   const isInferred = (field: InferredField) => !readOnly && inferredSet.has(field);
@@ -223,7 +275,7 @@ export function MetaBar({
         data-inferred={sizeInferred || undefined}
         title={sizeInferred ? INFERRED_PILL_TIP : undefined}
         role="radiogroup"
-        aria-label="任务体量"
+        aria-label="耗时量级"
       >
         {SIZE_OPTIONS.map((opt) => {
           const checked = draft.size === opt.value;
@@ -258,7 +310,7 @@ export function MetaBar({
         data-inferred={difficultyInferred || undefined}
         title={difficultyInferred ? INFERRED_PILL_TIP : undefined}
         role="radiogroup"
-        aria-label="启动阻力"
+        aria-label="难度"
       >
         {DIFFICULTY_OPTIONS.map((opt) => {
           const checked = draft.difficulty === opt.value;
@@ -298,9 +350,7 @@ export function MetaBar({
             (draft.repeat_rule ? " calx-sheet__pill--accent" : "") +
             (repeatInferred ? " calx-sheet__pill--inferred" : "")
           }
-          onClick={() =>
-            onActivePopoverChange(activePopover === "repeat" ? null : "repeat")
-          }
+          onClick={(e) => togglePopover("repeat", e.currentTarget)}
         >
           {repeatInferred && <span className="calx-sheet__inferred-dot" aria-hidden="true" />}
           <span className="calx-sheet__pill-icon" aria-hidden="true">
@@ -314,6 +364,7 @@ export function MetaBar({
             id={repeatMenuId}
             role="dialog"
             aria-label="重复周期"
+            data-align={popoverAlign}
             className="calx-sheet__popover"
           >
             <div className="calx-sheet__popover-list">
@@ -404,9 +455,7 @@ export function MetaBar({
               aria-expanded={activePopover === "due"}
               aria-controls={dueMenuId}
               className="calx-sheet__due-trigger"
-              onClick={() =>
-                onActivePopoverChange(activePopover === "due" ? null : "due")
-              }
+              onClick={(e) => togglePopover("due", e.currentTarget)}
             >
               <span aria-hidden="true">◷</span>
               <span>{dueLabel ?? "截止"}</span>
@@ -434,6 +483,7 @@ export function MetaBar({
               id={dueMenuId}
               role="dialog"
               aria-label="设置截止时间"
+              data-align={popoverAlign}
               className="calx-sheet__popover calx-sheet__popover--due"
             >
               <div className="calx-sheet__due-modes" role="tablist" aria-label="截止类型">
@@ -448,9 +498,8 @@ export function MetaBar({
                   onClick={() => {
                     setDueMode("date");
                     if (draft.due_at_ms !== null) {
-                      const d = new Date(draft.due_at_ms);
                       onChange({
-                        due_date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+                        due_date: localParts(draft.due_at_ms, tz).date,
                         due_at_ms: null,
                       });
                     }
@@ -469,10 +518,14 @@ export function MetaBar({
                   onClick={() => {
                     setDueMode("datetime");
                     if (draft.due_at_ms === null) {
-                      const baseDate = draft.due_date ?? todayDateString();
-                      const ts = new Date(`${baseDate}T18:00:00`).getTime();
-                      if (Number.isFinite(ts)) {
-                        onChange({ due_date: null, due_at_ms: ts });
+                      const baseDate = draft.due_date ?? todayDateString(tz);
+                      try {
+                        onChange({ due_date: null, due_at_ms: instant(baseDate, "18:00", tz, true) });
+                      } catch {
+                        const ts = new Date(`${baseDate}T18:00:00`).getTime();
+                        if (Number.isFinite(ts)) {
+                          onChange({ due_date: null, due_at_ms: ts });
+                        }
                       }
                     }
                   }}
@@ -502,7 +555,7 @@ export function MetaBar({
                   aria-label="截止日期与时间"
                   value={
                     draft.due_at_ms !== null
-                      ? toDatetimeLocalValue(draft.due_at_ms)
+                      ? toDatetimeLocalValue(draft.due_at_ms, tz)
                       : ""
                   }
                   onChange={(e) => {
@@ -511,8 +564,8 @@ export function MetaBar({
                       onChange({ due_date: null, due_at_ms: null });
                       return;
                     }
-                    const ts = new Date(val).getTime();
-                    if (Number.isFinite(ts)) {
+                    const ts = parseDatetimeLocalValue(val, tz);
+                    if (ts !== null) {
                       onChange({ due_date: null, due_at_ms: ts });
                     }
                   }}
@@ -524,7 +577,7 @@ export function MetaBar({
                   type="button"
                   className="calx-sheet__due-quick-btn"
                   onClick={() => {
-                    onChange({ due_date: todayDateString(), due_at_ms: null });
+                    onChange({ due_date: todayDateString(tz), due_at_ms: null });
                     onActivePopoverChange(null);
                   }}
                 >
@@ -534,10 +587,8 @@ export function MetaBar({
                   type="button"
                   className="calx-sheet__due-quick-btn"
                   onClick={() => {
-                    const tmr = new Date();
-                    tmr.setDate(tmr.getDate() + 1);
                     onChange({
-                      due_date: `${tmr.getFullYear()}-${pad2(tmr.getMonth() + 1)}-${pad2(tmr.getDate())}`,
+                      due_date: addDays(todayDateString(tz), 1),
                       due_at_ms: null,
                     });
                     onActivePopoverChange(null);
@@ -560,6 +611,138 @@ export function MetaBar({
           )}
         </div>
       )}
+
+      {/* Optional clearable defer / expected-start chip + popover (orthogonal to hard deadline) */}
+      {(!readOnly || draft.deferred_until_ms != null) && (() => {
+        const deferMs = draft.deferred_until_ms ?? null;
+        const hasDefer = deferMs !== null && Number.isFinite(deferMs);
+        const deferPast = hasDefer && deferMs <= Date.now();
+        const deferPastDeadline = isDeferPastDeadline(deferMs, draft.due_date, draft.due_at_ms, tz);
+        const deferWarnMessage =
+          deferPastDeadline && dueLabel
+            ? `晚于截止时间（${dueLabel}），推迟不会修改截止日期`
+            : null;
+        const deferChipText = hasDefer
+          ? `${deferPast ? "原定" : "推迟至"} ${formatDueChip(null, deferMs, tz)}`
+          : "推迟";
+        const setDeferDateAt9 = (daysFromToday: number) => {
+          const targetDate = addDays(todayDateString(tz), daysFromToday);
+          try {
+            onChange({ deferred_until_ms: instant(targetDate, "09:00", tz, true) });
+          } catch {
+            const dt = new Date();
+            dt.setDate(dt.getDate() + daysFromToday);
+            dt.setHours(9, 0, 0, 0);
+            onChange({ deferred_until_ms: dt.getTime() });
+          }
+          onActivePopoverChange(null);
+        };
+        const nextMondayDays = () => 7 - weekdayIndex(todayDateString(tz));
+
+        return (
+          <div className="calx-sheet__popover-anchor">
+            <div
+              data-warn={deferPastDeadline ? "true" : undefined}
+              className={
+                "calx-sheet__due-chip" +
+                (hasDefer ? " calx-sheet__due-chip--set" : "")
+              }
+            >
+              <button
+                type="button"
+                disabled={readOnly}
+                aria-expanded={activePopover === "defer"}
+                aria-controls={deferMenuId}
+                className="calx-sheet__due-trigger"
+                title={deferWarnMessage ?? "设定期望开始/推迟时间（不改截止日期，临近不加急）"}
+                onClick={(e) => togglePopover("defer", e.currentTarget)}
+              >
+                {deferPastDeadline && (
+                  <span className="calx-sheet__defer-warn-dot" aria-hidden="true" />
+                )}
+                <span aria-hidden="true">⇢</span>
+                <span>{deferChipText}</span>
+              </button>
+              {!readOnly && hasDefer && (
+                <button
+                  type="button"
+                  className="calx-sheet__due-clear"
+                  aria-label="清除推迟时间"
+                  title="清除推迟时间"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChange({ deferred_until_ms: null });
+                    if (activePopover === "defer") {
+                      onActivePopoverChange(null);
+                    }
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            {!readOnly && activePopover === "defer" && (
+              <div
+                id={deferMenuId}
+                role="dialog"
+                aria-label="设置推迟时间"
+                data-align={popoverAlign}
+                className="calx-sheet__popover calx-sheet__popover--due"
+              >
+                <input
+                  type="datetime-local"
+                  className="calx-sheet__due-input"
+                  aria-label="推迟至日期与时间"
+                  value={hasDefer ? toDatetimeLocalValue(deferMs, tz) : ""}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    if (!val) {
+                      onChange({ deferred_until_ms: null });
+                      return;
+                    }
+                    const ts = parseDatetimeLocalValue(val, tz);
+                    if (ts !== null) {
+                      onChange({ deferred_until_ms: ts });
+                    }
+                  }}
+                />
+                {deferWarnMessage && (
+                  <p className="calx-sheet__defer-warn" role="status">
+                    {deferWarnMessage}
+                  </p>
+                )}
+                <div className="calx-sheet__due-quick">
+                  <button
+                    type="button"
+                    className="calx-sheet__due-quick-btn"
+                    onClick={() => setDeferDateAt9(1)}
+                  >
+                    明天
+                  </button>
+                  <button
+                    type="button"
+                    className="calx-sheet__due-quick-btn"
+                    onClick={() => setDeferDateAt9(nextMondayDays())}
+                  >
+                    下周一
+                  </button>
+                  <button
+                    type="button"
+                    className="calx-sheet__due-quick-btn"
+                    onClick={() => {
+                      onChange({ deferred_until_ms: null });
+                      onActivePopoverChange(null);
+                    }}
+                  >
+                    清除
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

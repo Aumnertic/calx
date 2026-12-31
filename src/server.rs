@@ -10,8 +10,11 @@ use crate::{
         StartFlowRequest,
     },
     goals::{self, GoalAction, GoalQuery, NewGoal},
-    ics, mcp, sync,
-    todos::{self, DailyDoneRequest, DailySkipRequest, NewTodo, TodoQuery},
+    ics, mcp,
+    settings::{self, UpdateSettingsRequest},
+    sleep::{self, RecordSleepRequest, SleepQuery},
+    sync,
+    todos::{self, DailyDoneRequest, DailySkipRequest, DeferRequest, NewTodo, TodoQuery},
     tracking::{
         self, DetailQuery, NewTrackedItem, NewTrackedUpdate, SyncTrackedRequest, TrackingAction,
         TrackingQuery,
@@ -32,7 +35,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event as SseEvent, KeepAlive},
     },
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
@@ -90,6 +93,9 @@ pub fn router(app: App) -> Router {
             "/v1/time-profiles",
             get(get_time_profiles).put(put_time_profiles),
         )
+        .route("/v1/settings", get(get_settings).put(put_settings))
+        .route("/v1/sleep", get(list_sleep).post(record_sleep))
+        .route("/v1/sleep/{id}", delete(delete_sleep))
         .route("/v1/share-link", get(share_link))
         .route("/v1/events", get(list_events).post(add_event))
         .route("/v1/events/proposals", post(propose_event))
@@ -100,6 +106,7 @@ pub fn router(app: App) -> Router {
         .route("/v1/todos/{id}", get(todo).patch(edit_todo))
         .route("/v1/todos/{id}/daily-done", post(todo_daily_done))
         .route("/v1/todos/{id}/daily-skip", post(todo_daily_skip))
+        .route("/v1/todos/{id}/defer", post(todo_defer))
         .route("/v1/todos/{id}/{action}", post(todo_action))
         .route("/v1/goals", get(list_goals).post(add_goal))
         .route("/v1/goals/{id}", get(goal).patch(edit_goal))
@@ -511,6 +518,19 @@ async fn todo_daily_skip(
     Ok(Json(todo))
 }
 
+async fn todo_defer(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    OptionalInput(input): OptionalInput<DeferRequest>,
+) -> Result<impl IntoResponse> {
+    let todo = app
+        .db
+        .run(move |db| todos::defer(db, &id, input))
+        .await?;
+    app.sync.changed();
+    Ok(Json(todo))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FlowQuery {
@@ -575,6 +595,58 @@ async fn put_time_profiles(
         .run(move |db| flow::put_time_profiles(db, input))
         .await?;
     Ok(Json(profiles))
+}
+
+async fn get_settings(State(app): State<App>) -> Result<impl IntoResponse> {
+    let current = app.db.run(|db| db.read(settings::get)).await?;
+    Ok(Json(current))
+}
+
+async fn put_settings(
+    State(app): State<App>,
+    Input(input): Input<UpdateSettingsRequest>,
+) -> Result<impl IntoResponse> {
+    let updated = app.db.run(move |db| settings::update(db, input)).await?;
+    Ok(Json(updated))
+}
+
+async fn list_sleep(
+    State(app): State<App>,
+    RawQuery(raw): RawQuery,
+) -> Result<impl IntoResponse> {
+    let query: SleepQuery = query(raw)?;
+    let sessions = app
+        .db
+        .run(move |db| db.read(|conn| sleep::list(conn, &query)))
+        .await?;
+    Ok(Json(json!({"sessions": sessions})))
+}
+
+async fn record_sleep(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Input(mut input): Input<RecordSleepRequest>,
+) -> Result<impl IntoResponse> {
+    input.external_id = input.external_id.or(idempotency(&headers)?);
+    let (session, created) = app
+        .db
+        .run(move |db| sleep::record(db, input, sleep::DEFAULT_SLEEP_SOURCE))
+        .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(session)))
+}
+
+async fn delete_sleep(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse> {
+    let id_copy = id.clone();
+    app.db.run(move |db| sleep::delete(db, &id)).await?;
+    Ok(Json(json!({"deleted": true, "id": id_copy})))
 }
 
 async fn share_link(

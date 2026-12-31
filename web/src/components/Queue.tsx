@@ -1,24 +1,26 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useCal } from "../store";
 import {
   completeTodo, deleteTodo, markHabitDone, markHabitSkip, openEditSheet, reopenTodo, startFocus, switchToFree,
 } from "../actions";
 import { buildModel } from "../model";
-import { taskMeta, type TaskMetaPart } from "../copy";
+import { deferNote, taskMeta, type TaskMetaPart } from "../copy";
 import type { ActiveTimeProfile, FlowSnapshot, RankedTodo, Todo } from "../types";
 import { Check, Chevron, Pencil, Reopen, Skip, Trash } from "./Icons";
 import { MenuButton, useServerNow, type MenuItem } from "./Menu";
+import { deferMenuEntries } from "./deferMenu";
 import "../queue.css";
 
 /** Why the order looks the way it does, in one phrase. */
 function windowHint(p: ActiveTimeProfile) {
-  if (p.w_size_long >= 1 || p.w_diff_hard >= 0.8) return "适合啃难的";
-  if (p.w_size_short >= 1 || p.w_diff_easy >= 1) return "先清轻松的";
+  if (p.w_size_long >= 1 || p.w_diff_hard >= 0.8) return "适合攻克困难的";
+  if (p.w_size_short >= 1 || p.w_diff_easy >= 1) return "先清简单的";
   return "按轻重缓急";
 }
 
-function moreLabel(tailCount: number, doneCount: number, skippedCount: number): string {
+function moreLabel(tailCount: number, doneCount: number, skippedCount: number, deferredCount: number): string {
   const parkedParts: string[] = [];
+  if (deferredCount > 0) parkedParts.push(`已推迟 ${deferredCount}`);
   if (doneCount > 0) parkedParts.push(`今天已做 ${doneCount}`);
   if (skippedCount > 0) parkedParts.push(`跳过 ${skippedCount}`);
   if (tailCount > 0) {
@@ -29,19 +31,24 @@ function moreLabel(tailCount: number, doneCount: number, skippedCount: number): 
   return parkedParts.join(" · ");
 }
 
-function parkedHeading(doneCount: number, skippedCount: number): string {
-  if (doneCount > 0 && skippedCount > 0) return `今天已做 ${doneCount} · 跳过 ${skippedCount}`;
-  if (doneCount > 0) return `今天已做 ${doneCount}`;
-  return `今天跳过 ${skippedCount}`;
+function parkedHeading(doneCount: number, skippedCount: number, deferredCount: number): string {
+  const parts: string[] = [];
+  if (deferredCount > 0) parts.push(`已推迟 ${deferredCount}`);
+  if (doneCount > 0) parts.push(`今天已做 ${doneCount}`);
+  if (skippedCount > 0) parts.push(`跳过 ${skippedCount}`);
+  return parts.join(" · ");
 }
 
-function rowMenu(todo: Todo, date: string): MenuItem[] {
+function rowMenu(todo: Todo, flow: FlowSnapshot, now: number): MenuItem[] {
   const items: MenuItem[] = [{ label: "编辑", icon: <Pencil />, onSelect: () => openEditSheet(todo) }];
+  if (todo.status === "todo") {
+    items.push(...deferMenuEntries(todo, flow.date, now, flow.timezone));
+  }
   if (todo.repeat_rule) {
-    if (todo.daily_done_date === date) items.push({ label: "撤销今天做过", icon: <Reopen />, onSelect: () => void markHabitDone(todo, false) });
+    if (todo.daily_done_date === flow.date) items.push({ label: "撤销今天做过", icon: <Reopen />, onSelect: () => void markHabitDone(todo, false) });
     else items.push({ label: "今天做过了", icon: <Check />, onSelect: () => void markHabitDone(todo) });
-    if (todo.daily_skipped_date === date) items.push({ label: "放回今天", icon: <Reopen />, onSelect: () => void markHabitSkip(todo, false) });
-    else if (todo.daily_done_date !== date) items.push({ label: "今天跳过", icon: <Skip />, onSelect: () => void markHabitSkip(todo) });
+    if (todo.daily_skipped_date === flow.date) items.push({ label: "放回今天", icon: <Reopen />, onSelect: () => void markHabitSkip(todo, false) });
+    else if (todo.daily_done_date !== flow.date) items.push({ label: "今天跳过", icon: <Skip />, onSelect: () => void markHabitSkip(todo) });
   } else if (todo.status === "done") {
     items.push({ label: "重新打开", icon: <Reopen />, onSelect: () => void reopenTodo(todo) });
   } else {
@@ -113,7 +120,7 @@ function Row({ todo, ranked, flow, now, quiet, note, action, rank }: {
           {content}
         </button>
       )}
-      <MenuButton label={`「${todo.title}」的更多操作`} items={rowMenu(todo, flow.date)} className="row-more" />
+      <MenuButton label={`「${todo.title}」的更多操作`} items={rowMenu(todo, flow, now)} className="row-more" />
     </li>
   );
 }
@@ -147,6 +154,7 @@ export function Queue({ flow }: { flow: FlowSnapshot }) {
   const hidden = useCal((s) => s.hidden);
   const now = useServerNow(30_000);
   const [expanded, setExpanded] = useState(false);
+  const extraId = useId();
   const vm = buildModel(flow, hidden, now);
   const { mode, queue } = vm;
 
@@ -158,7 +166,9 @@ export function Queue({ flow }: { flow: FlowSnapshot }) {
   const hide = new Set(hidden);
   const doneToday = flow.completed_today.filter((t) => !hide.has(t.id));
   const skippedToday = flow.skipped_today.filter((t) => !hide.has(t.id));
-  const parked = doneToday.length + skippedToday.length;
+  const deferredItems = (flow.deferred ?? []).filter((t) => !hide.has(t.id));
+  const parked = doneToday.length + skippedToday.length + deferredItems.length;
+  const hasMore = tail.length > 0 || parked > 0;
 
   const switching = mode === "working" || mode === "resting";
   const showFreeRow = switching;
@@ -170,68 +180,101 @@ export function Queue({ flow }: { flow: FlowSnapshot }) {
   const profileLabel = flow.active_profile.is_fallback
     ? "按轻重缓急"
     : `${flow.active_profile.name} · ${windowHint(flow.active_profile)}`;
+  const hiddenCount = tail.length + parked;
 
   return (
     <section className="queue switch-queue" aria-label={title}>
-      {(head.length > 0 || showFreeRow) && (
-        <header className="sec-head">
-          <h2>{title}</h2>
-          <span className="sec-aside">{profileLabel}</span>
-        </header>
-      )}
-      {head.length > 0 && (
-        <ul className="rows" data-has-free={showFreeRow || undefined}>
-          {head.map((r, i) => (
-            <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} rank={i + 1} />
-          ))}
-          {expanded && tail.map((r, i) => (
-            <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} rank={head.length + i + 1} />
-          ))}
-        </ul>
-      )}
-      {showFreeRow && <FreeSwitchRow solo={head.length === 0} />}
-      {expanded && parked > 0 && (
-        <>
-          <h3 className="sub-head">{parkedHeading(doneToday.length, skippedToday.length)}</h3>
-          <ul className="rows">
-            {doneToday.map((t) => (
-              <Row
-                key={t.id}
-                todo={t}
-                ranked={null}
-                flow={flow}
-                now={now}
-                quiet
-                note={t.repeat_rule ? "今天做过了" : "今天已完成"}
-                action={action}
-              />
+      <header className="sec-head">
+        <h2>
+          {hasMore ? (
+            <button
+              type="button"
+              className="sec-toggle"
+              aria-expanded={expanded}
+              aria-controls={extraId}
+              title={expanded ? "收起至前 4 件" : `展开全部（还有 ${hiddenCount} 项）`}
+              onClick={() => setExpanded((v) => !v)}
+            >
+              <Chevron className="sec-chevron" data-open={expanded || undefined} />
+              <span>{title}</span>
+              <span className="sec-count">
+                {expanded ? "全部" : head.length > 0 ? `前 ${head.length} 件` : `已收纳 ${parked}`}
+              </span>
+            </button>
+          ) : (
+            title
+          )}
+        </h2>
+        <span className="sec-aside">{profileLabel}</span>
+      </header>
+
+      <div id={extraId}>
+        {head.length > 0 && (
+          <ul className="rows" data-has-free={showFreeRow || undefined}>
+            {head.map((r, i) => (
+              <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} rank={i + 1} />
             ))}
-            {skippedToday.map((t) => (
-              <Row
-                key={t.id}
-                todo={t}
-                ranked={null}
-                flow={flow}
-                now={now}
-                quiet
-                note="今天已跳过"
-                action={action}
-              />
+            {expanded && tail.map((r, i) => (
+              <Row key={r.todo.id} todo={r.todo} ranked={r} flow={flow} now={now} action={action} rank={head.length + i + 1} />
             ))}
           </ul>
-        </>
-      )}
-      {(tail.length > 0 || parked > 0) && (
-        <button
-          type="button"
-          className="more-link"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? "收起" : moreLabel(tail.length, doneToday.length, skippedToday.length)}
-          <Chevron data-open={expanded || undefined} />
-        </button>
-      )}
+        )}
+        {showFreeRow && <FreeSwitchRow solo={head.length === 0} />}
+        {expanded && parked > 0 && (
+          <>
+            <h3 className="sub-head">{parkedHeading(doneToday.length, skippedToday.length, deferredItems.length)}</h3>
+            <ul className="rows">
+              {deferredItems.map((t) => (
+                <Row
+                  key={t.id}
+                  todo={t}
+                  ranked={null}
+                  flow={flow}
+                  now={now}
+                  quiet
+                  note={t.deferred_until_ms != null ? deferNote(t.deferred_until_ms, flow.date) : "已推迟"}
+                  action={action}
+                />
+              ))}
+              {doneToday.map((t) => (
+                <Row
+                  key={t.id}
+                  todo={t}
+                  ranked={null}
+                  flow={flow}
+                  now={now}
+                  quiet
+                  note={t.repeat_rule ? "今天做过了" : "今天已完成"}
+                  action={action}
+                />
+              ))}
+              {skippedToday.map((t) => (
+                <Row
+                  key={t.id}
+                  todo={t}
+                  ranked={null}
+                  flow={flow}
+                  now={now}
+                  quiet
+                  note="今天已跳过"
+                  action={action}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+        {hasMore && (
+          <button
+            type="button"
+            className="more-link"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? "收起至前 4 件" : moreLabel(tail.length, doneToday.length, skippedToday.length, deferredItems.length)}
+            <Chevron data-open={expanded || undefined} />
+          </button>
+        )}
+      </div>
     </section>
   );
 }

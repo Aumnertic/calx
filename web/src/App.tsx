@@ -2,8 +2,9 @@ import { useEffect, useMemo } from "react";
 import { getState, useCal } from "./store";
 import {
   bootstrap, closeSheet, closeUpcoming, deleteFromSheet, findTodo, openCreateSheet, openEditSheet, saveSheetDraft,
-  startFocus, startFocusFromSheet, startRest, switchToFree, todoToDraft, toggleSheetCheckbox,
+  startFocus, startFocusFromSheet, startRest, switchToFree, todoToDraft, toggleHelp, toggleSheetCheckbox,
 } from "./actions";
+import { pageTitle } from "./copy";
 import { buildModel } from "./model";
 import { initTheme } from "./theme";
 import { MarkdownSheet, type ActionItemDraft } from "./editor";
@@ -12,6 +13,7 @@ import { NowPanel } from "./components/NowPanel";
 import { Queue } from "./components/Queue";
 import { DayShape } from "./components/DayShape";
 import { SettingsSheet } from "./components/SettingsSheet";
+import { HelpSheet } from "./components/HelpSheet";
 import { UpcomingView } from "./components/UpcomingView";
 import { AccessGate, Toast } from "./components/Overlays";
 
@@ -50,8 +52,7 @@ function UpcomingHost() {
   const todos = useMemo(() => {
     if (!flow) return [];
     const hide = new Set(hidden);
-    return [...flow.top3, ...flow.rest]
-      .map((r) => r.todo)
+    return [...flow.top3.map((r) => r.todo), ...flow.rest.map((r) => r.todo), ...(flow.deferred ?? [])]
       .filter((t) => !hide.has(t.id) && (t.due_date != null || t.due_at_ms != null));
   }, [flow, hidden]);
 
@@ -72,14 +73,41 @@ function UpcomingHost() {
   );
 }
 
+function useDocumentTitle() {
+  const flow = useCal((s) => s.flow);
+  const hidden = useCal((s) => s.hidden);
+  const readOnly = useCal((s) => s.readOnly);
+  const shareInvalid = useCal((s) => s.shareInvalid);
+  const clockOffsetMs = useCal((s) => s.clockOffsetMs);
+
+  useEffect(() => {
+    if (!flow || (readOnly && shareInvalid)) {
+      document.title = "calx";
+      return;
+    }
+    const update = () => {
+      const vm = buildModel(flow, hidden, Date.now() + clockOffsetMs);
+      document.title = pageTitle(vm, readOnly);
+    };
+    update();
+    const timer = window.setInterval(update, 30_000);
+    return () => window.clearInterval(timer);
+  }, [flow, hidden, readOnly, shareInvalid, clockOffsetMs]);
+}
+
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const s = getState();
-      if (s.readOnly || !s.authenticated || s.sheet || s.settingsOpen || s.upcomingOpen || !s.flow) return;
       const target = e.target as Element;
       if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
+      if (!s.readOnly && e.key === "?" && !s.sheet && !s.settingsOpen && !s.upcomingOpen) {
+        e.preventDefault();
+        toggleHelp();
+        return;
+      }
+      if (s.readOnly || !s.authenticated || s.sheet || s.settingsOpen || s.helpOpen || s.upcomingOpen || !s.flow) return;
       const vm = buildModel(s.flow, s.hidden, Date.now() + s.clockOffsetMs);
       const key = e.key.toLowerCase();
       if (key === "n") {
@@ -132,6 +160,7 @@ function Skeleton() {
 }
 
 export function App() {
+  useDocumentTitle();
   useShortcuts();
   useEffect(() => {
     initTheme(getState().readOnly);
@@ -168,6 +197,7 @@ export function App() {
           <UpcomingHost />
           <SheetHost />
           <SettingsSheet />
+          <HelpSheet />
           <Toast />
           <AccessGate />
         </>

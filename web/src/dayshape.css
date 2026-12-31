@@ -70,6 +70,15 @@
   --ds-free-cur-dot-halo: color-mix(in srgb, var(--muted) 28%, transparent);
   --ds-free-cur-ink: var(--ink);
 
+  /* Sleep — Dark Mode: Calm moonlit slate indigo (quietly distinct from brighter Plan walls) */
+  --ds-sleep-hue: #7b84b8;
+  --ds-sleep-bg: color-mix(in srgb, var(--ds-sleep-hue) 16%, var(--page));
+  --ds-sleep-bg-hover: color-mix(in srgb, var(--ds-sleep-hue) 22%, var(--page));
+  --ds-sleep-border: color-mix(in srgb, var(--ds-sleep-hue) 34%, var(--edge));
+  --ds-sleep-rail: #7b84b8;
+  --ds-sleep-ink: #d4d8ee;
+  --ds-sleep-meta: #969ec4;
+
   /* Fixed events (walls) — Dark Mode: Slate Indigo / Violet-Blue (never green-washed) */
   --ds-wall-hue: #868be2;
   --ds-wall-bg: color-mix(in srgb, #7f84de 23%, var(--page));
@@ -103,6 +112,7 @@
   --ds-rb-work-cur: #72d6ad;
   --ds-rb-rest: #d89b4a;
   --ds-rb-rest-cur: #f0bc72;
+  --ds-rb-sleep: #7b84b8;
   --ds-rb-free: color-mix(in srgb, var(--dim) 46%, var(--inset));
   --ds-rb-free-cur: color-mix(in srgb, var(--muted) 72%, var(--inset));
 
@@ -217,8 +227,18 @@
   --ds-rb-work-cur: #1c7855;
   --ds-rb-rest: #cf842b;
   --ds-rb-rest-cur: #b56a14;
+  --ds-rb-sleep: #586299;
   --ds-rb-free: color-mix(in srgb, var(--border) 78%, var(--inset));
   --ds-rb-free-cur: color-mix(in srgb, var(--muted) 56%, var(--inset));
+
+  /* Sleep — Light Mode: Soft moonlit slate indigo */
+  --ds-sleep-hue: #586299;
+  --ds-sleep-bg: color-mix(in srgb, var(--ds-sleep-hue) 13%, #f6f7fb);
+  --ds-sleep-bg-hover: color-mix(in srgb, var(--ds-sleep-hue) 19%, #f6f7fb);
+  --ds-sleep-border: color-mix(in srgb, var(--ds-sleep-hue) 34%, var(--edge));
+  --ds-sleep-rail: #586299;
+  --ds-sleep-ink: #2c3357;
+  --ds-sleep-meta: #5a6289;
 
   /* Upcoming open gap */
   --ds-gap-bg: color-mix(in srgb, var(--page) 68%, transparent);
@@ -240,11 +260,82 @@
   -webkit-user-select: none;
 }
 
+/* ── Header title + mobile yesterday toggle chip ──────── */
+.day.day-timeline .ds-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.day.day-timeline .ds-mobile-hist-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font: 500 11px/1 var(--sans);
+  color: var(--muted);
+  transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.day.day-timeline .ds-mobile-hist-btn:hover {
+  background: var(--hover);
+  color: var(--title);
+}
+
+.day.day-timeline .ds-mobile-hist-btn[data-active] {
+  background: var(--accent-soft);
+  color: var(--title);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--edge));
+}
+
+/* ── Mobile collapsible yesterday ribbon card ─────────── */
+.day.day-timeline .ds-mobile-past {
+  margin-top: 8px;
+  padding: 9px 10px 8px;
+  border-radius: var(--r-sub);
+  background: color-mix(in srgb, var(--page) 78%, var(--paper));
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.day.day-timeline .ds-mobile-past-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.day.day-timeline .ds-mobile-past-title {
+  font: 600 12px/16px var(--sans);
+  color: var(--title);
+}
+
+.day.day-timeline .ds-mobile-past-summary {
+  font: 500 11px/16px var(--num);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.day.day-timeline .ds-mobile-past-empty {
+  padding: 6px 2px;
+  font: 400 12px/18px var(--sans);
+  color: var(--dim);
+}
+
+.day.day-timeline .ds-mobile-past .ribbon-wrap {
+  margin-top: 2px;
+}
+
 /* ── Quiet editorial legend & lane-aligned column header ── */
 .day.day-timeline .ds-legend {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   margin-top: 3px;
   font: 500 11px/16px var(--sans);
   color: var(--dim);
@@ -254,7 +345,8 @@
 .day.day-timeline .ds-legend-lane {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 10px;
   min-width: 0;
 }
 
@@ -270,7 +362,7 @@
 .day.day-timeline .ds-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
 }
 
@@ -293,6 +385,10 @@
   background: var(--ds-rest-rail);
 }
 
+.day.day-timeline .ds-legend-item[data-kind="sleeping"] i {
+  background: var(--ds-sleep-rail);
+}
+
 .day.day-timeline .ds-legend-item[data-kind="free"] i {
   background: var(--ds-free-rail);
 }
@@ -308,7 +404,7 @@
   margin-bottom: 3px;
 }
 
-.day.day-timeline[data-layout="dual"] .ribbon-now-track {
+.day.day-timeline .ribbon-wrap[data-layout="dual"] .ribbon-now-track {
   margin-left: 32px;
 }
 
@@ -344,7 +440,7 @@
   height: 22px;
 }
 
-.day.day-timeline[data-layout="solo"] .rb-row {
+.day.day-timeline .ribbon-wrap[data-layout="solo"] .rb-row {
   height: 28px;
 }
 
@@ -407,7 +503,7 @@
   box-shadow: inset 1px 0 0 var(--page);
 }
 
-.day.day-timeline[data-layout="solo"] .rb {
+.day.day-timeline .ribbon-wrap[data-layout="solo"] .rb {
   top: 6px;
   bottom: 6px;
 }
@@ -420,6 +516,11 @@
 
 .day.day-timeline .rb[data-kind="resting"] {
   background: var(--ds-rb-rest);
+}
+
+.day.day-timeline .rb[data-kind="sleeping"] {
+  z-index: 2;
+  background: var(--ds-rb-sleep);
 }
 
 .day.day-timeline .rb[data-current] {
@@ -510,7 +611,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.day.day-timeline[data-layout="dual"] .ribbon-ticks {
+.day.day-timeline .ribbon-wrap[data-layout="dual"] .ribbon-ticks {
   margin-left: 32px;
 }
 
@@ -573,12 +674,99 @@
   mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 16px), transparent 100%);
 }
 
+/* ── Multi-day history loader & editorial day dividers ─── */
+.day.day-timeline .ds-history-bar {
+  height: 32px;
+  margin-bottom: 6px;
+  padding-left: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.day.day-timeline .ds-history-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  font: 500 11px/1 var(--sans);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--inset) 76%, transparent);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.day.day-timeline .ds-history-btn:hover {
+  background: var(--hover);
+  color: var(--title);
+}
+
+.day.day-timeline .ds-history-btn--err {
+  color: var(--due);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--due) 32%, var(--edge));
+}
+
+.day.day-timeline .ds-history-status {
+  font: 500 11px/16px var(--sans);
+  color: var(--dim);
+}
+
+.day.day-timeline .ds-day {
+  position: relative;
+  padding: 8px 0 12px;
+}
+
+.day.day-timeline .ds-day + .ds-day {
+  margin-top: 8px;
+}
+
+.day.day-timeline .ds-day-divider {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 8px 2px 6px 0;
+  border-top: 1px solid var(--edge);
+}
+
+.day.day-timeline .ds-day:first-of-type .ds-day-divider {
+  border-top-color: color-mix(in srgb, var(--edge) 75%, transparent);
+}
+
+.day.day-timeline .ds-day-divider-title {
+  font: 600 12px/16px var(--sans);
+  color: var(--title);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.day.day-timeline .ds-day-divider-summary {
+  font: 500 11px/16px var(--num);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day.day-timeline .ds-day-empty {
+  margin-left: 52px;
+  padding: 12px 12px;
+  border-radius: var(--r-row);
+  background: color-mix(in srgb, var(--page) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font: 400 11.5px/16px var(--sans);
+  color: var(--dim);
+}
+
 .day.day-timeline .spine {
   display: block;
   position: relative;
   margin: 0 0 0 52px;
-  min-height: calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px));
-  height: max(100%, calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px)));
+  min-height: 0;
 }
 
 /* Layer 1: Structural guides (vertical axis, lane divider, hour gridlines, Plan `now` dashed line) */
@@ -902,6 +1090,29 @@
 .day.day-timeline .sp-blk[data-kind="free"][data-current] .sp-live-dot {
   background: var(--ds-free-cur-dot);
   box-shadow: 0 0 0 2.5px var(--ds-free-cur-dot-halo);
+}
+
+/* Sleep segments — Soft moonlit indigo/slate inside the continuous Reality column */
+.day.day-timeline .sp-blk[data-kind="sleeping"] {
+  --ds-seg-border: var(--ds-sleep-border);
+  background: var(--ds-sleep-bg);
+}
+
+.day.day-timeline .sp-blk[data-kind="sleeping"]:hover {
+  background: var(--ds-sleep-bg-hover);
+}
+
+.day.day-timeline .sp-blk[data-kind="sleeping"]::before {
+  background: var(--ds-sleep-rail);
+}
+
+.day.day-timeline .sp-blk[data-kind="sleeping"] .sp-lbl {
+  color: var(--ds-sleep-ink);
+  font-weight: 500;
+}
+
+.day.day-timeline .sp-blk[data-kind="sleeping"] .sp-tm {
+  color: var(--ds-sleep-meta);
 }
 
 /* Layer 2: Fixed calendar events (`日程` right 44% lane) */
@@ -1387,20 +1598,24 @@
 
 .app[data-readonly] .day.day-timeline .ribbon-wrap,
 .app[data-readonly] .day.day-timeline .ribbon,
-.app[data-readonly] .day.day-timeline .ribbon-ticks {
+.app[data-readonly] .day.day-timeline .ribbon-ticks,
+.app[data-readonly] .day.day-timeline .ds-mobile-hist-btn,
+.app[data-readonly] .day.day-timeline .ds-mobile-past {
   display: none;
 }
 
 .app[data-readonly] .day.day-timeline .ds-legend {
-  margin-left: 52px;
-  padding: 2px 2px 0 6px;
+  margin-left: 0;
+  padding: 2px 2px 0 0;
   gap: 0;
+  flex-wrap: nowrap;
 }
 
 .app[data-readonly] .day.day-timeline[data-layout="dual"] .ds-legend {
   display: grid;
-  grid-template-columns: 56fr 44fr;
+  grid-template-columns: calc(58px + (100% - 66px) * 0.56) 1fr;
   column-gap: 8px;
+  align-items: center;
 }
 
 .app[data-readonly] .day.day-timeline .ds-lane-title {
@@ -1408,7 +1623,8 @@
 }
 
 .app[data-readonly] .day.day-timeline .ds-legend-lane {
-  gap: 7px;
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .app[data-readonly] .day.day-timeline .spine-scroll {
@@ -1422,8 +1638,7 @@
   display: block;
   margin: 0 0 0 52px;
   flex: none;
-  min-height: calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px));
-  height: max(100%, calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px)));
+  min-height: 0;
 }
 
 /* Desktop sticky sidebar (>= 960px) */
@@ -1439,21 +1654,25 @@
 
   .day.day-timeline .ribbon-wrap,
   .day.day-timeline .ribbon,
-  .day.day-timeline .ribbon-ticks {
+  .day.day-timeline .ribbon-ticks,
+  .day.day-timeline .ds-mobile-hist-btn,
+  .day.day-timeline .ds-mobile-past {
     display: none;
   }
 
   .day.day-timeline .ds-legend {
     margin-top: 4px;
-    margin-left: 52px;
-    padding: 0 2px 2px 6px;
+    margin-left: 0;
+    padding: 0 2px 2px 0;
     gap: 0;
+    flex-wrap: nowrap;
   }
 
   .day.day-timeline[data-layout="dual"] .ds-legend {
     display: grid;
-    grid-template-columns: 56fr 44fr;
+    grid-template-columns: calc(58px + (100% - 66px) * 0.56) 1fr;
     column-gap: 8px;
+    align-items: center;
   }
 
   .day.day-timeline .ds-lane-title {
@@ -1461,7 +1680,8 @@
   }
 
   .day.day-timeline .ds-legend-lane {
-    gap: 7px;
+    flex-wrap: nowrap;
+    gap: 6px;
   }
 
   .day.day-timeline .spine-scroll,
@@ -1478,7 +1698,16 @@
     display: block;
     margin: 0 0 0 52px;
     flex: none;
-    min-height: calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px));
-    height: max(100%, calc(var(--ds-hours, 8) * var(--ds-min-hour-px, 52px)));
+    min-height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day.day-timeline *,
+  .day.day-timeline *::before,
+  .day.day-timeline *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

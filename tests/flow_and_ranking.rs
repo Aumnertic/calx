@@ -117,7 +117,7 @@ async fn migration_0006_upgrades_v5_database_with_defaults_and_seeds() {
     let schema_ver: u32 = db
         .read(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
         .unwrap();
-    assert_eq!(schema_ver, 7);
+    assert_eq!(schema_ver, 9);
 
     let (app_state, _) = App::new(db, options_with_share(Some("share-test"))).unwrap();
     let app = server::router(app_state);
@@ -2480,7 +2480,7 @@ async fn migration_0007_upgrades_v6_database_with_empty_inferred_fields() {
     let schema_ver: u32 = db
         .read(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
         .unwrap();
-    assert_eq!(schema_ver, 7);
+    assert_eq!(schema_ver, 9);
 
     let (app_state, _) = App::new(db, options_with_share(Some("share-test"))).unwrap();
     let app = server::router(app_state);
@@ -2794,4 +2794,695 @@ async fn mcp_tools_list_exposes_inferred_fields_schema_and_prompts() {
         edited["result"]["structuredContent"]["inferred_fields"],
         json!(["difficulty", "important"])
     );
+}
+
+#[tokio::test]
+async fn defer_postpones_without_mutating_due_date_closes_working_and_resurfaces_on_time() {
+    let (db, app) = server_with_share(Some("share-defer"));
+    let t_now = ts_shanghai("2026-12-28T10:00:00");
+    let t_later = ts_shanghai("2026-12-28T18:00:00");
+    let t_after = ts_shanghai("2026-12-28T18:00:01");
+
+    // Create a task with a hard due_date and notes
+    let created = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "洗羽绒服",
+            "notes": "Private laundry note",
+            "due_date": "2026-12-28",
+            "important": true,
+            "size": "medium",
+            "difficulty": "hard"
+        }),
+        201,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(created["deferred_until_ms"], Value::Null);
+
+    // Start focus on this task
+    let started = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": id}),
+        200,
+    )
+    .await;
+    assert_eq!(started["session"]["kind"], "working");
+    assert_eq!(started["session"]["todo_id"], id);
+
+    // Defer via POST /v1/todos/{id}/defer into the future -> preserves due_date & closes working session to free
+    let future_ms = db::now_ms() + 3_600_000;
+    let deferred = json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{id}/defer"),
+        Some("human-test"),
+        json!({"version": 1, "until_ms": future_ms}),
+        200,
+    )
+    .await;
+    assert_eq!(deferred["deferred_until_ms"], future_ms);
+    assert_eq!(deferred["due_date"], "2026-12-28");
+
+    let live_flow = json_at(&app, "GET", "/v1/flow", Some("human-test"), Value::Null, 200).await;
+    assert_eq!(live_flow["current_session"]["kind"], "free");
+    assert!(
+        live_flow["top3"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(live_flow["rest"].as_array().unwrap().iter())
+            .all(|r| r["todo"]["id"] != id),
+        "deferred task must be excluded from active ranked queue"
+    );
+    assert!(
+        live_flow["deferred"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == id),
+        "deferred task must appear in flow.deferred"
+    );
+
+    // PublicFlowSnapshot sanitizes private notes on deferred tasks
+    let pub_flow = json_at(
+        &app,
+        "GET",
+        "/v1/public/share-defer/flow",
+        None,
+        Value::Null,
+        200,
+    )
+    .await;
+    let pub_def = pub_flow["deferred"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id)
+        .expect("deferred item present in public snapshot");
+    assert_eq!(pub_def["notes"], "");
+
+    // Deterministic time-based resurfacing: set deferred_until_ms = t_later
+    let set_fixed = json_at(
+        &app,
+        "POST",
+        &format!("/v1/todos/{id}/defer"),
+        Some("human-test"),
+        json!({"version": 2, "until_ms": t_later}),
+        200,
+    )
+    .await;
+    assert_eq!(set_fixed["deferred_until_ms"], t_later);
+
+    let before_snap = flow::snapshot_at(&db, t_now, None, "Asia/Shanghai", false).unwrap();
+    assert!(before_snap.deferred.iter().any(|t| t.id == id));
+    assert!(before_snap.top3.iter().all(|r| r.todo.id != id));
+
+    let after_snap = flow::snapshot_at(&db, t_after, None, "Asia/Shanghai", false).unwrap();
+    assert!(after_snap.deferred.iter().all(|t| t.id != id));
+    assert!(after_snap.top3.iter().any(|r| r.todo.id == id));
+
+    // Starting focus on a deferred task automatically clears deferred_until_ms
+    let resumed = json_at(
+        &app,
+        "POST",
+        "/v1/flow/start",
+        Some("human-test"),
+        json!({"todo_id": id}),
+        200,
+    )
+    .await;
+    assert_eq!(resumed["session"]["todo_id"], id);
+    let fetched = json_at(
+        &app,
+        "GET",
+        &format!("/v1/todos/{id}"),
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(fetched["deferred_until_ms"], Value::Null);
+
+    // MCP todo_action(action="defer") works end-to-end (set and clear)
+    let v = fetched["version"].as_i64().unwrap();
+    let mcp_defer = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("human-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {
+                "name": "todo_action",
+                "arguments": {
+                    "id": id,
+                    "version": v,
+                    "action": "defer",
+                    "until_ms": t_later
+                }
+            }
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(mcp_defer["result"]["isError"], false);
+    assert_eq!(
+        mcp_defer["result"]["structuredContent"]["deferred_until_ms"],
+        t_later
+    );
+
+    let mcp_clear = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("human-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "todo_action",
+                "arguments": {
+                    "id": id,
+                    "version": v + 1,
+                    "action": "defer",
+                    "until_ms": Value::Null
+                }
+            }
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(mcp_clear["result"]["isError"], false);
+    assert_eq!(
+        mcp_clear["result"]["structuredContent"]["deferred_until_ms"],
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn settings_bounds_validation_and_dynamic_size_aware_auto_urgency() {
+    let (db, app) = server_with_share(None);
+    // Monday 2026-12-28 10:00 CST (wd-deep-focus)
+    let now = ts_shanghai("2026-12-28T10:00:00");
+
+    // 1. Default settings returned by GET /v1/settings
+    let defaults = json_at(
+        &app,
+        "GET",
+        "/v1/settings",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(defaults["auto_urgent_enabled"], true);
+    assert_eq!(defaults["auto_urgent_short_mins"], 1440);
+    assert_eq!(defaults["auto_urgent_medium_mins"], 1440);
+    assert_eq!(defaults["auto_urgent_long_mins"], 2880);
+    assert_eq!(defaults["auto_sleep_enabled"], true);
+    assert_eq!(defaults["expected_bedtime_min"], 1380);
+    assert_eq!(defaults["lie_in_bed_mins"], 15);
+    assert_eq!(defaults["min_sleep_screen_off_mins"], 60);
+    assert_eq!(defaults["alarm_snooze_filter_mins"], 20);
+
+    // 2. Bounds validation rejects out-of-range values with 400
+    for bad in [
+        json!({"auto_urgent_short_mins": 30}),
+        json!({"auto_urgent_long_mins": 50000}),
+        json!({"expected_bedtime_min": 1440}),
+        json!({"expected_bedtime_min": -1}),
+        json!({"lie_in_bed_mins": 121}),
+        json!({"min_sleep_screen_off_mins": 10}),
+        json!({"min_sleep_screen_off_mins": 721}),
+        json!({"alarm_snooze_filter_mins": 121}),
+    ] {
+        json_at(&app, "PUT", "/v1/settings", Some("human-test"), bad, 400).await;
+    }
+
+    // 3. Seed tasks of varying sizes & deadlines
+    let long_2d_date = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Long task due in 2 days (date)",
+            "size": "long",
+            "urgent": false,
+            "due_date": "2026-12-30"
+        }),
+        201,
+    )
+    .await;
+    let long_48h_ts = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Long task due in 48h (timestamp)",
+            "size": "long",
+            "urgent": false,
+            "due_at_ms": now + 48 * 3_600_000
+        }),
+        201,
+    )
+    .await;
+    let long_3d_date = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Long task due in 3 days",
+            "size": "long",
+            "urgent": false,
+            "due_date": "2026-12-31"
+        }),
+        201,
+    )
+    .await;
+    let short_2d_date = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Short task due in 2 days",
+            "size": "short",
+            "urgent": false,
+            "due_date": "2026-12-30"
+        }),
+        201,
+    )
+    .await;
+    let short_tomorrow = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Short task due tomorrow",
+            "size": "short",
+            "urgent": false,
+            "due_date": "2026-12-29"
+        }),
+        201,
+    )
+    .await;
+    let short_today = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Short task due today",
+            "size": "short",
+            "urgent": false,
+            "due_date": "2026-12-28"
+        }),
+        201,
+    )
+    .await;
+    let overdue_task = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Overdue non-urgent task",
+            "size": "short",
+            "urgent": false,
+            "due_date": "2026-12-27"
+        }),
+        201,
+    )
+    .await;
+    let manual_urgent = json_at(
+        &app,
+        "POST",
+        "/v1/todos",
+        Some("human-test"),
+        json!({
+            "title": "Explicit manual urgent",
+            "size": "short",
+            "urgent": true
+        }),
+        201,
+    )
+    .await;
+
+    let find_item = |snap: &flow::FlowSnapshot, id: &Value| {
+        snap.top3
+            .iter()
+            .chain(snap.rest.iter())
+            .find(|r| r.todo.id == id.as_str().unwrap())
+            .unwrap()
+            .clone()
+    };
+
+    // With defaults (short=1440, medium=1440, long=2880):
+    let snap1 = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert_eq!(snap1.settings.auto_urgent_long_mins, 2880);
+
+    let r_long_2d = find_item(&snap1, &long_2d_date["id"]);
+    assert!(r_long_2d.due_escalated);
+    assert!(r_long_2d.effective_urgent);
+    assert!(!r_long_2d.due_within_24h);
+    assert!(!r_long_2d.todo.fields.urgent);
+    assert!(r_long_2d.reasons.contains(&"临近截止".to_string()));
+
+    let r_long_48h = find_item(&snap1, &long_48h_ts["id"]);
+    assert!(r_long_48h.due_escalated);
+    assert!(r_long_48h.effective_urgent);
+    assert!(!r_long_48h.due_within_24h);
+    assert!(r_long_48h.reasons.contains(&"临近截止".to_string()));
+
+    let r_long_3d = find_item(&snap1, &long_3d_date["id"]);
+    assert!(!r_long_3d.due_escalated);
+    assert!(!r_long_3d.effective_urgent);
+
+    let r_short_2d = find_item(&snap1, &short_2d_date["id"]);
+    assert!(!r_short_2d.due_escalated);
+    assert!(!r_short_2d.effective_urgent);
+
+    let r_short_tmr = find_item(&snap1, &short_tomorrow["id"]);
+    assert!(!r_short_tmr.due_escalated);
+    assert!(!r_short_tmr.effective_urgent);
+
+    let r_short_today = find_item(&snap1, &short_today["id"]);
+    assert!(r_short_today.due_escalated);
+    assert!(r_short_today.effective_urgent);
+    assert!(r_short_today.due_within_24h);
+    assert!(r_short_today.reasons.contains(&"24h内截止".to_string()));
+
+    // 4. Customize auto_urgent_long_mins to 4320 (72h / 3 days) & auto_urgent_short_mins to 360 (6h)
+    let cursor_before = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let updated = json_at(
+        &app,
+        "PUT",
+        "/v1/settings",
+        Some("human-test"),
+        json!({
+            "auto_urgent_long_mins": 4320,
+            "auto_urgent_short_mins": 360
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(updated["auto_urgent_long_mins"], 4320);
+    assert_eq!(updated["auto_urgent_short_mins"], 360);
+    assert_eq!(updated["auto_urgent_medium_mins"], 1440);
+    assert!(updated["updated_at_ms"].as_i64().unwrap() > cursor_before);
+    assert!(db.read(|c| Ok(db::cursor(c)?)).unwrap() > cursor_before);
+
+    // At 10:00: long_3d now escalates, while short_today (14h before midnight > 6h) does NOT!
+    let snap2 = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    assert!(find_item(&snap2, &long_3d_date["id"]).due_escalated);
+    assert!(find_item(&snap2, &long_3d_date["id"]).effective_urgent);
+    assert!(!find_item(&snap2, &short_today["id"]).due_escalated);
+    assert!(!find_item(&snap2, &short_today["id"]).effective_urgent);
+
+    // At 19:00 (5h before midnight <= 6h): short_today DOES escalate!
+    let evening_now = ts_shanghai("2026-12-28T19:00:00");
+    let snap_eve = flow::snapshot_at(&db, evening_now, None, "Asia/Shanghai", false).unwrap();
+    assert!(find_item(&snap_eve, &short_today["id"]).due_escalated);
+    assert!(find_item(&snap_eve, &short_today["id"]).effective_urgent);
+
+    // 5. Disable auto_urgent_enabled (round-tripping full settings payload including updated_at_ms)
+    let mut full_payload = updated.clone();
+    full_payload["auto_urgent_enabled"] = json!(false);
+    let disabled = json_at(
+        &app,
+        "PUT",
+        "/v1/settings",
+        Some("human-test"),
+        full_payload,
+        200,
+    )
+    .await;
+    assert_eq!(disabled["auto_urgent_enabled"], false);
+
+    let snap_off = flow::snapshot_at(&db, now, None, "Asia/Shanghai", false).unwrap();
+    let off_long = find_item(&snap_off, &long_2d_date["id"]);
+    assert!(!off_long.due_escalated);
+    assert!(!off_long.effective_urgent);
+    assert!(!off_long.reasons.contains(&"临近截止".to_string()));
+
+    let off_overdue = find_item(&snap_off, &overdue_task["id"]);
+    assert!(off_overdue.is_overdue);
+    assert!(!off_overdue.due_escalated);
+    assert!(!off_overdue.effective_urgent);
+
+    let off_manual = find_item(&snap_off, &manual_urgent["id"]);
+    assert!(!off_manual.due_escalated);
+    assert!(off_manual.effective_urgent);
+}
+
+#[tokio::test]
+async fn sleep_sessions_crud_idempotency_public_sanitization_and_mcp_tools() {
+    let (db, app) = server_with_share(Some("share-sleep-tok"));
+
+    // Overnight sleep: 2026-12-27 23:30 screen-off, 23:45 sleep start, 2026-12-28 07:15 wake
+    let off_ms = ts_shanghai("2026-12-27T23:30:00");
+    let start_ms = ts_shanghai("2026-12-27T23:45:00");
+    let wake_ms = ts_shanghai("2026-12-28T07:15:00");
+
+    // 1. Reject invalid bounds
+    for bad in [
+        json!({"screen_off_at_ms": off_ms, "sleep_start_ms": start_ms, "wake_at_ms": start_ms}),
+        json!({"screen_off_at_ms": off_ms, "sleep_start_ms": off_ms - 1000, "wake_at_ms": wake_ms}),
+        json!({"screen_off_at_ms": off_ms, "wake_at_ms": wake_ms, "lie_in_bed_mins": 121}),
+        json!({"screen_off_at_ms": off_ms, "wake_at_ms": wake_ms, "dismissed_alarm_count": -1}),
+    ] {
+        json_at(&app, "POST", "/v1/sleep", Some("human-test"), bad, 400).await;
+    }
+
+    // 2. Create sleep session (201) and verify change_clock advances
+    let cursor0 = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let created = json_at(
+        &app,
+        "POST",
+        "/v1/sleep",
+        Some("human-test"),
+        json!({
+            "screen_off_at_ms": off_ms,
+            "sleep_start_ms": start_ms,
+            "wake_at_ms": wake_ms,
+            "lie_in_bed_mins": 15,
+            "dismissed_alarm_count": 1,
+            "source": "android_auto",
+            "external_id": "android-sleep-1"
+        }),
+        201,
+    )
+    .await;
+    let sleep_id = created["id"].as_str().unwrap().to_owned();
+    assert_eq!(created["sleep_start_ms"], start_ms);
+    assert_eq!(created["wake_at_ms"], wake_ms);
+    assert_eq!(created["dismissed_alarm_count"], 1);
+    assert_eq!(created["external_id"], "android-sleep-1");
+    let cursor1 = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    assert!(cursor1 > cursor0);
+
+    // 3. Idempotent upsert on same external_id (200) updates wake_at_ms & alarm count without duplicating
+    let wake_ms_v2 = ts_shanghai("2026-12-28T07:35:00");
+    let upserted = json_at(
+        &app,
+        "POST",
+        "/v1/sleep",
+        Some("human-test"),
+        json!({
+            "screen_off_at_ms": off_ms,
+            "sleep_start_ms": start_ms,
+            "wake_at_ms": wake_ms_v2,
+            "lie_in_bed_mins": 15,
+            "dismissed_alarm_count": 2,
+            "external_id": "android-sleep-1"
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(upserted["id"], sleep_id);
+    assert_eq!(upserted["wake_at_ms"], wake_ms_v2);
+    assert_eq!(upserted["dismissed_alarm_count"], 2);
+    assert_eq!(upserted["source"], "android_auto");
+    assert!(db.read(|c| Ok(db::cursor(c)?)).unwrap() > cursor1);
+
+    // 4. GET /v1/sleep?from_ms=...&to_ms=... overlaps properly; partial query rejected
+    json_at(
+        &app,
+        "GET",
+        &format!("/v1/sleep?from_ms={off_ms}"),
+        Some("human-test"),
+        Value::Null,
+        400,
+    )
+    .await;
+    let day28_start = ts_shanghai("2026-12-28T00:00:00");
+    let day28_end = ts_shanghai("2026-12-29T00:00:00");
+    let listed = json_at(
+        &app,
+        "GET",
+        &format!("/v1/sleep?from_ms={day28_start}&to_ms={day28_end}"),
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(listed["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["sessions"][0]["id"], sleep_id);
+
+    // 5. GET /v1/flow?date=2026-12-28 includes today_sleep & settings; public flow strips external_id & omits settings
+    let flow_resp = json_at(
+        &app,
+        "GET",
+        "/v1/flow?date=2026-12-28",
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(flow_resp["today_sleep"].as_array().unwrap().len(), 1);
+    assert_eq!(flow_resp["today_sleep"][0]["id"], sleep_id);
+    assert_eq!(flow_resp["today_sleep"][0]["external_id"], "android-sleep-1");
+    assert_eq!(flow_resp["settings"]["expected_bedtime_min"], 1380);
+
+    let pub_resp = json_at(
+        &app,
+        "GET",
+        "/v1/public/share-sleep-tok/flow?date=2026-12-28",
+        None,
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(pub_resp.get("settings").is_none());
+    assert_eq!(pub_resp["today_sleep"].as_array().unwrap().len(), 1);
+    assert_eq!(pub_resp["today_sleep"][0]["id"], sleep_id);
+    assert_eq!(pub_resp["today_sleep"][0]["external_id"], Value::Null);
+
+    // 6. DELETE /v1/sleep/{id} removes record and advances change_clock; second delete -> 404
+    let cursor_del = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let del = json_at(
+        &app,
+        "DELETE",
+        &format!("/v1/sleep/{sleep_id}"),
+        Some("human-test"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(del["deleted"], true);
+    assert_eq!(del["id"], sleep_id);
+    assert!(db.read(|c| Ok(db::cursor(c)?)).unwrap() > cursor_del);
+    json_at(
+        &app,
+        "DELETE",
+        &format!("/v1/sleep/{sleep_id}"),
+        Some("human-test"),
+        Value::Null,
+        404,
+    )
+    .await;
+
+    // 7. MCP tools: settings, update_settings, record_sleep
+    let mcp_list = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        200,
+    )
+    .await;
+    let tool_names: Vec<&str> = mcp_list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for expected in ["settings", "update_settings", "record_sleep"] {
+        assert!(tool_names.contains(&expected), "missing MCP tool {expected}");
+    }
+
+    let mcp_get = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "settings", "arguments": {}}
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(mcp_get["result"]["isError"], false);
+    assert_eq!(mcp_get["result"]["structuredContent"]["lie_in_bed_mins"], 15);
+
+    let mcp_upd = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "update_settings",
+                "arguments": {"lie_in_bed_mins": 20, "auto_urgent_long_mins": 3600}
+            }
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(mcp_upd["result"]["isError"], false);
+    assert_eq!(mcp_upd["result"]["structuredContent"]["lie_in_bed_mins"], 20);
+    assert_eq!(
+        mcp_upd["result"]["structuredContent"]["auto_urgent_long_mins"],
+        3600
+    );
+
+    let mcp_sleep = json_at(
+        &app,
+        "POST",
+        "/mcp",
+        Some("agent-test"),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "record_sleep",
+                "arguments": {
+                    "screen_off_at_ms": off_ms,
+                    "wake_at_ms": wake_ms,
+                    "lie_in_bed_mins": 20,
+                    "external_id": "mcp-sleep-1"
+                }
+            }
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(mcp_sleep["result"]["isError"], false);
+    assert_eq!(
+        mcp_sleep["result"]["structuredContent"]["sleep_start_ms"],
+        off_ms + 20 * 60_000
+    );
+    assert_eq!(mcp_sleep["result"]["structuredContent"]["source"], "agent");
 }

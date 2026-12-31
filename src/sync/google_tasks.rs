@@ -511,6 +511,7 @@ fn remote_fields(
         repeat_rule: local.and_then(|f| f.repeat_rule.clone()),
         daily_done_date: local.and_then(|f| f.daily_done_date.clone()),
         daily_skipped_date: local.and_then(|f| f.daily_skipped_date.clone()),
+        deferred_until_ms: local.and_then(|f| f.deferred_until_ms),
         inferred_fields: local
             .map(|f| f.inferred_fields.clone())
             .unwrap_or_default(),

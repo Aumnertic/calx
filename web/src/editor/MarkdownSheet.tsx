@@ -61,6 +61,7 @@ function cloneDraft(d: ActionItemDraft): ActionItemDraft {
     repeat_rule: d.repeat_rule,
     due_date: d.due_date,
     due_at_ms: d.due_at_ms,
+    deferred_until_ms: d.deferred_until_ms ?? null,
     list_slug: d.list_slug,
     goal_id: d.goal_id,
     tracked_item_id: d.tracked_item_id,
@@ -86,6 +87,7 @@ function isDraftDirty(a: ActionItemDraft, b: ActionItemDraft): boolean {
     a.repeat_rule !== b.repeat_rule ||
     a.due_date !== b.due_date ||
     a.due_at_ms !== b.due_at_ms ||
+    (a.deferred_until_ms ?? null) !== (b.deferred_until_ms ?? null) ||
     !sameInferred(a.inferred_fields, b.inferred_fields)
   );
 }
@@ -142,7 +144,7 @@ export function MarkdownSheet({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busyAction, setBusyAction] = useState<"focus" | "delete" | null>(null);
-  const [metaPopover, setMetaPopover] = useState<"repeat" | "due" | null>(null);
+  const [metaPopover, setMetaPopover] = useState<"repeat" | "due" | "defer" | null>(null);
 
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 560, h: 360 });
   const [caretAnchor, setCaretAnchor] = useState<CaretAnchor>({

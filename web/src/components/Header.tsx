@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { getState, useCal } from "../store";
-import { logout, openCreateSheet, openSettings, toggleUpcoming } from "../actions";
+import { logout, openCreateSheet, openSettings, toggleHelp, toggleUpcoming } from "../actions";
 import { dayLabel, weekdayLabel } from "../time";
 import { getSavedThemeMode, subscribeTheme, toggleThemeMode } from "../theme";
-import { Calendar, Exit, Eye, Moon, Plus, Sliders, Sun } from "./Icons";
+import { Calendar, Exit, Eye, Help, Moon, Plus, Sliders, Sun } from "./Icons";
 import { MenuButton } from "./Menu";
 import { ProposalPill } from "./Proposals";
 
@@ -14,6 +14,7 @@ export function Header() {
   const connection = useCal((s) => s.connection);
   const authenticated = useCal((s) => s.authenticated);
   const upcomingOpen = useCal((s) => s.upcomingOpen);
+  const helpOpen = useCal((s) => s.helpOpen);
   const theme = useSyncExternalStore(subscribeTheme, getSavedThemeMode);
 
   const date = flow?.date;
@@ -62,6 +63,17 @@ export function Header() {
               onClick={toggleThemeMode}
             >
               {theme === "light" ? <Moon /> : <Sun />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn top-help"
+              aria-label="使用说明 (?)"
+              aria-expanded={helpOpen}
+              data-active={helpOpen || undefined}
+              title="使用说明 (?)"
+              onClick={toggleHelp}
+            >
+              <Help />
             </button>
             <button type="button" className="icon-btn" aria-label="添加一件事 (N)" title="添加一件事 (N)" disabled={!authenticated} onClick={() => openCreateSheet()}>
               <Plus />

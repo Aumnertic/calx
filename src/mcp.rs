@@ -6,7 +6,9 @@ use crate::{
     flow::{self, FreeFlowRequest, PutTimeProfilesRequest, RestFlowRequest, StartFlowRequest},
     goals::{self, GoalAction},
     server::App,
-    todos::{self, DailyDoneRequest, DailySkipRequest},
+    settings::{self, UpdateSettingsRequest},
+    sleep::{self, RecordSleepRequest},
+    todos::{self, DailyDoneRequest, DailySkipRequest, DeferRequest},
     tracking::{self, DetailQuery, NewTrackedUpdate, TrackingAction},
     views,
 };
@@ -158,7 +160,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "todo_action",
-        "Apply a version-checked edit, confirm, complete, reopen, cancel, dismiss, daily_done, or daily_skip to a todo. Use action=\"edit\" with patch to update fields or backfill missing attributes (important, urgent, size, difficulty, repeat_rule) on existing todos, listing every model-inferred field in inferred_fields.",
+        "Apply a version-checked edit, confirm, complete, reopen, cancel, dismiss, daily_done, daily_skip, or defer to a todo. Use action=\"edit\" with patch to update fields or backfill missing attributes (important, urgent, size, difficulty, repeat_rule) on existing todos, listing every model-inferred field in inferred_fields.",
     ),
     (
         "flow",
@@ -175,6 +177,18 @@ const TOOLS: &[(&str, &str)] = &[
     (
         "set_time_profiles",
         "Replace workday or off-day TimeProfile windows with non-overlapping ranges and scoring weights.",
+    ),
+    (
+        "settings",
+        "Read Calx 3.0 automation settings (size-based auto-urgency escalation and mobile auto-sleep detection thresholds).",
+    ),
+    (
+        "update_settings",
+        "Update Calx 3.0 automation settings (partial or full update of auto-urgency and auto-sleep thresholds).",
+    ),
+    (
+        "record_sleep",
+        "Record or idempotently upsert a sleep session (by external_id if supplied).",
     ),
     (
         "goals",
@@ -244,9 +258,10 @@ fn tools() -> Vec<Value> {
                   "priority":{"type":"integer","minimum":0,"maximum":3},
                   "important":{"type":"boolean","description":"Affects long-term goals, core deliverables, health, finances, or key milestones. Infer from context if omitted and include \"important\" in inferred_fields."},
                   "urgent":{"type":"boolean","description":"Explicitly time-critical or blocking others right now. Do not mark true solely because due_date/due_at_ms is set (ranking auto-escalates overdue and <=24h items). Include \"urgent\" in inferred_fields if inferred."},
-                  "size":{"enum":["short","medium","long"],"description":"Order-of-magnitude effort scale (not a countdown timer): short = minutes-scale (分钟级), medium = hours-scale (小时级), long = days-scale (天级, multi-day work). Infer from scope if omitted and include \"size\" in inferred_fields."},
-                  "difficulty":{"enum":["easy","hard"],"description":"Cognitive friction / activation resistance: easy (clear steps, low-energy friendly) vs hard (deep thinking or high resistance). Infer from task nature if omitted and include \"difficulty\" in inferred_fields."},
+                  "size":{"enum":["short","medium","long"],"description":"Order-of-magnitude effort scale (not importance, not a countdown timer): short = minutes-scale (分钟级), medium = hours-scale (小时级), long = days-scale (天级, multi-day work). Infer from scope if omitted and include \"size\" in inferred_fields."},
+                  "difficulty":{"enum":["easy","hard"],"description":"Execution / activation resistance (not limited to intellect — may be cognitive, physical, or emotional friction): easy (clear steps, low-energy friendly) vs hard (high effort, heavy friction, or hard to start). Infer from task nature if omitted and include \"difficulty\" in inferred_fields."},
                   "repeat_rule":{"type":"string","description":"Recurrence for repeating habits: daily, weekdays, weekends, workdays, offdays, or ISO weekday JSON array like \"[1,3,5]\". Omit or null for one-off tasks. Include \"repeat_rule\" in inferred_fields if inferred."},
+                  "deferred_until_ms":{"type":"integer","description":"Optional UTC epoch ms to postpone/hide this item from active ranking until that time without altering due_date/due_at_ms."},
                   "inferred_fields":{"type":"array","items":{"enum":["important","urgent","size","difficulty","repeat_rule"]},"description":"List every field among important, urgent, size, difficulty, repeat_rule whose value you inferred from context rather than taking explicitly from the user. Human edits automatically clear overridden fields."}}),
                 vec!["title"],
             ),
@@ -257,10 +272,11 @@ fn tools() -> Vec<Value> {
             ),
             "todo_action" => (
                 json!({"id":{"type":"string"},"version":{"type":"integer","minimum":1},
-                  "action":{"enum":["edit","confirm","complete","reopen","cancel","dismiss","daily_done","daily_skip"]},
-                  "patch":{"type":"object","description":"Fields to update on action=\"edit\" or \"confirm\" (including important, urgent, size, difficulty, repeat_rule, inferred_fields). Use action=\"edit\" to backfill missing attributes on existing todos and record model-inferred field names in inferred_fields."},
+                  "action":{"enum":["edit","confirm","complete","reopen","cancel","dismiss","daily_done","daily_skip","defer"]},
+                  "patch":{"type":"object","description":"Fields to update on action=\"edit\" or \"confirm\" (including important, urgent, size, difficulty, repeat_rule, deferred_until_ms, inferred_fields). Use action=\"edit\" to backfill missing attributes on existing todos and record model-inferred field names in inferred_fields."},
                   "note":{"type":"string"},
-                  "done":{"type":"boolean"},"skip":{"type":"boolean"},"date":{"type":"string","format":"date"}}),
+                  "done":{"type":"boolean"},"skip":{"type":"boolean"},"date":{"type":"string","format":"date"},
+                  "until_ms":{"type":["integer","null"],"description":"UTC epoch ms for action=\"defer\" (null clears postponement and brings the item back immediately)."}}),
                 vec!["id","action"],
             ),
             "flow" => (
@@ -305,6 +321,33 @@ fn tools() -> Vec<Value> {
                   }
                 }),
                 vec!["day_type","profiles"],
+            ),
+            "settings" => (json!({}), vec![]),
+            "update_settings" => (
+                json!({
+                  "auto_urgent_enabled":{"type":"boolean","description":"Enable dynamic size-aware auto-urgency escalation during ranking."},
+                  "auto_urgent_short_mins":{"type":"integer","minimum":60,"maximum":43200,"description":"Lead threshold in minutes for short tasks (default 1440 = 24h)."},
+                  "auto_urgent_medium_mins":{"type":"integer","minimum":60,"maximum":43200,"description":"Lead threshold in minutes for medium tasks (default 1440 = 24h)."},
+                  "auto_urgent_long_mins":{"type":"integer","minimum":60,"maximum":43200,"description":"Lead threshold in minutes for long tasks (default 2880 = 48h / 2 days)."},
+                  "auto_sleep_enabled":{"type":"boolean","description":"Enable Android automatic sleep recording."},
+                  "expected_bedtime_min":{"type":"integer","minimum":0,"maximum":1439,"description":"Expected bedtime as local minutes since midnight (default 1380 = 23:00)."},
+                  "lie_in_bed_mins":{"type":"integer","minimum":0,"maximum":120,"description":"Estimated minutes lying in bed before falling asleep (default 15)."},
+                  "min_sleep_screen_off_mins":{"type":"integer","minimum":15,"maximum":720,"description":"Minimum continuous screen-off minutes required to qualify as sleep (default 60)."},
+                  "alarm_snooze_filter_mins":{"type":"integer","minimum":0,"maximum":120,"description":"Post-alarm snooze/back-to-sleep filter window in minutes (default 20)."}
+                }),
+                vec![],
+            ),
+            "record_sleep" => (
+                json!({
+                  "screen_off_at_ms":{"type":"integer","description":"UTC epoch ms when the screen turned off."},
+                  "sleep_start_ms":{"type":"integer","description":"UTC epoch ms when sleep started (optional; defaults to screen_off_at_ms + lie_in_bed_mins * 60000)."},
+                  "wake_at_ms":{"type":"integer","description":"UTC epoch ms when the user woke up (must be > sleep_start_ms)."},
+                  "lie_in_bed_mins":{"type":"integer","minimum":0,"maximum":120,"description":"Minutes spent lying in bed before falling asleep (default 15)."},
+                  "dismissed_alarm_count":{"type":"integer","minimum":0,"description":"Number of dismissed/snoozed alarms filtered during sleep (default 0)."},
+                  "source":{"type":"string","description":"Origin identifier such as android_auto, manual, or agent."},
+                  "external_id":{"type":"string","description":"Optional stable deduplication key for idempotent upsert."}
+                }),
+                vec!["screen_off_at_ms","wake_at_ms"],
             ),
             "goals" => (
                 json!({"status":{"type":"string"},"horizon":{"type":"string"},"category":{"type":"string"},
@@ -388,6 +431,7 @@ struct TodoActionArgs {
     done: Option<bool>,
     skip: Option<bool>,
     date: Option<String>,
+    until_ms: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -534,10 +578,15 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                         done,
                         skip,
                         date,
+                        until_ms,
                     } = decode(args)?;
                     match action.as_str() {
                         "daily_done" => {
-                            if skip.is_some() || !patch.is_empty() || note.is_some() {
+                            if skip.is_some()
+                                || until_ms.is_some()
+                                || !patch.is_empty()
+                                || note.is_some()
+                            {
                                 return Err(Error::invalid(
                                     "daily_done only accepts id, action, version, done, and date",
                                 ));
@@ -554,7 +603,11 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                             )?)
                         }
                         "daily_skip" => {
-                            if done.is_some() || !patch.is_empty() || note.is_some() {
+                            if done.is_some()
+                                || until_ms.is_some()
+                                || !patch.is_empty()
+                                || note.is_some()
+                            {
                                 return Err(Error::invalid(
                                     "daily_skip only accepts id, action, version, skip, and date",
                                 ));
@@ -570,10 +623,31 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                                 zone,
                             )?)
                         }
-                        "edit" => {
-                            if done.is_some() || skip.is_some() || date.is_some() {
+                        "defer" => {
+                            if done.is_some()
+                                || skip.is_some()
+                                || date.is_some()
+                                || !patch.is_empty()
+                                || note.is_some()
+                            {
                                 return Err(Error::invalid(
-                                    "done, skip, and date are only valid for daily_done/daily_skip",
+                                    "defer only accepts id, action, version, and until_ms",
+                                ));
+                            }
+                            encode(todos::defer(
+                                db,
+                                &id,
+                                DeferRequest { version, until_ms },
+                            )?)
+                        }
+                        "edit" => {
+                            if done.is_some()
+                                || skip.is_some()
+                                || date.is_some()
+                                || until_ms.is_some()
+                            {
+                                return Err(Error::invalid(
+                                    "done, skip, date, and until_ms are only valid for daily_done/daily_skip/defer",
                                 ));
                             }
                             let version =
@@ -590,9 +664,13 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                             )?)
                         }
                         _ => {
-                            if done.is_some() || skip.is_some() || date.is_some() {
+                            if done.is_some()
+                                || skip.is_some()
+                                || date.is_some()
+                                || until_ms.is_some()
+                            {
                                 return Err(Error::invalid(
-                                    "done, skip, and date are only valid for daily_done/daily_skip",
+                                    "done, skip, date, and until_ms are only valid for daily_done/daily_skip/defer",
                                 ));
                             }
                             let version =
@@ -673,6 +751,24 @@ async fn invoke(app: App, actor: Actor, name: String, args: Value) -> Result<Val
                 "set_time_profiles" => {
                     let req: PutTimeProfilesRequest = decode(args)?;
                     encode(flow::put_time_profiles(db, req)?)
+                }
+                "settings" => {
+                    let _: EmptyArgs = decode(args)?;
+                    db.read(|conn| encode(settings::get(conn)?))
+                }
+                "update_settings" => {
+                    let req: UpdateSettingsRequest = decode(args)?;
+                    encode(settings::update(db, req)?)
+                }
+                "record_sleep" => {
+                    let req: RecordSleepRequest = decode(args)?;
+                    let default_source = if matches!(actor, Actor::Agent) {
+                        "agent"
+                    } else {
+                        sleep::DEFAULT_SLEEP_SOURCE
+                    };
+                    let (session, _) = sleep::record(db, req, default_source)?;
+                    encode(session)
                 }
                 "goals" => db.read(|conn| Ok(json!({"goals": goals::list(conn, &decode(args)?)?}))),
                 "get_goal" => {

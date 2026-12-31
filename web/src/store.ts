@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type {
-  Connection, FlowSnapshot, Occurrence, ShareLinkResponse, SheetState, TimeProfilesResponse, WorkdayItem,
+  Connection, FlowSettings, FlowSnapshot, Occurrence, ShareLinkResponse, SheetState, TimeProfilesResponse, WorkdayItem,
 } from "./types";
 
 export interface Toast {
@@ -41,11 +41,13 @@ export interface CalState {
   pending: { kind: "working" | "resting" | "free"; todoId?: string | null; eventId?: string | null } | null;
   sheet: SheetState | null;
   settingsOpen: boolean;
+  helpOpen: boolean;
   upcomingOpen: boolean;
   upcomingLoading: boolean;
   upcomingEvents: Occurrence[];
   upcomingWorkdays: WorkdayItem[];
   timeProfiles: TimeProfilesResponse | null;
+  flowSettings: FlowSettings | null;
   shareLink: ShareLinkResponse | null;
   toast: Toast | null;
   notice: string;
@@ -68,11 +70,13 @@ let state: CalState = {
   pending: null,
   sheet: null,
   settingsOpen: false,
+  helpOpen: false,
   upcomingOpen: false,
   upcomingLoading: false,
   upcomingEvents: [],
   upcomingWorkdays: [],
   timeProfiles: null,
+  flowSettings: null,
   shareLink: null,
   toast: null,
   notice: "",

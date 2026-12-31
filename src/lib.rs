@@ -10,6 +10,8 @@ pub mod goals;
 pub mod ics;
 pub mod mcp;
 pub mod server;
+pub mod settings;
+pub mod sleep;
 pub mod sync;
 pub mod time;
 pub mod todos;

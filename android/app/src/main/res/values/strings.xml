@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Calx</string>
+    <string name="sleep_channel_name">自动睡眠记录</string>
+    <string name="sleep_channel_desc">在后台安静监测夜间息屏与醒来时间，用于自动记录睡眠</string>
+    <string name="sleep_notification_title">Calx 睡眠监测运行中</string>
+    <string name="sleep_notification_text">安静监测夜间息屏，自动过滤闹钟回笼觉</string>
+</resources>

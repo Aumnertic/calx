@@ -1,0 +1,23 @@
+#!/bin/sh
+#
+# Calx Android Gradle Wrapper entry point.
+# If gradle-wrapper.jar is not present locally, falls back to system `gradle`
+# or guides the user to open `android/` in Android Studio / run `gradle wrapper`.
+#
+
+set -eu
+
+APP_HOME=$(cd "$(dirname "$0")" && pwd)
+WRAPPER_JAR="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+
+if [ -f "$WRAPPER_JAR" ]; then
+    JAVACMD="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+    exec "$JAVACMD" ${GRADLE_OPTS:-} -classpath "$WRAPPER_JAR" \
+        org.gradle.wrapper.GradleWrapperMain "$@"
+elif command -v gradle >/dev/null 2>&1; then
+    exec gradle -p "$APP_HOME" "$@"
+else
+    echo "Error: Neither gradle/wrapper/gradle-wrapper.jar nor a system 'gradle' binary was found." >&2
+    echo "Open android/ in Android Studio (which provisions Gradle 8.10.2 automatically), or install Gradle and run 'gradle wrapper'." >&2
+    exit 1
+fi
