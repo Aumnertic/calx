@@ -12,6 +12,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class CalxModelsTest {
 
@@ -212,9 +213,9 @@ class CalxModelsTest {
     fun apiClient_sendsBearerAuthAndParsesSettingsAndSleepUpsert() {
         val serverSocket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
         val running = AtomicBoolean(true)
-        @Volatile var capturedAuth: String? = null
-        @Volatile var capturedCalHeader: String? = null
-        @Volatile var capturedSleepBody: String? = null
+        val capturedAuth = AtomicReference<String?>(null)
+        val capturedCalHeader = AtomicReference<String?>(null)
+        val capturedSleepBody = AtomicReference<String?>(null)
 
         val thread = Thread {
             while (running.get()) {
@@ -255,12 +256,12 @@ class CalxModelsTest {
 
                     val (status, respBody) = when (path) {
                         "/v1/settings" -> {
-                            capturedAuth = headers["authorization"]
-                            capturedCalHeader = headers["x-cal-request"]
+                            capturedAuth.set(headers["authorization"])
+                            capturedCalHeader.set(headers["x-cal-request"])
                             "200 OK" to """{"auto_urgent_enabled":true,"auto_urgent_short_mins":1440,"auto_urgent_medium_mins":1440,"auto_urgent_long_mins":2880,"auto_sleep_enabled":true,"expected_bedtime_min":1380,"lie_in_bed_mins":15,"min_sleep_screen_off_mins":60,"alarm_snooze_filter_mins":20,"updated_at_ms":12345}"""
                         }
                         "/v1/sleep" -> {
-                            capturedSleepBody = reqBody
+                            capturedSleepBody.set(reqBody)
                             "201 Created" to """{"id":"slp-1","screen_off_at_ms":1000,"sleep_start_ms":901000,"wake_at_ms":28801000,"lie_in_bed_mins":15,"dismissed_alarm_count":2,"source":"android_auto","external_id":"android-sleep-1000","created_at_ms":28801000,"updated_at_ms":28801000}"""
                         }
                         else -> "404 Not Found" to """{"error":"not found"}"""
@@ -288,8 +289,8 @@ class CalxModelsTest {
                 authTokenProvider = { "secret-token-xyz" },
             )
             val settings = client.getSettings()
-            assertEquals("Bearer secret-token-xyz", capturedAuth)
-            assertEquals("1", capturedCalHeader)
+            assertEquals("Bearer secret-token-xyz", capturedAuth.get())
+            assertEquals("1", capturedCalHeader.get())
             assertEquals(2880, settings.autoUrgentLongMins)
 
             val session = client.recordSleep(
@@ -304,7 +305,7 @@ class CalxModelsTest {
             )
             assertEquals("slp-1", session.id)
             assertEquals(2, session.dismissedAlarmCount)
-            val sent = JSONObject(capturedSleepBody!!)
+            val sent = JSONObject(capturedSleepBody.get()!!)
             assertEquals("android-sleep-1000", sent.getString("external_id"))
             assertEquals(15, sent.getInt("lie_in_bed_mins"))
         } finally {
