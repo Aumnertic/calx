@@ -1,14 +1,17 @@
 package com.aumnertic.calx.data
 
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CalxModelsTest {
 
@@ -207,31 +210,79 @@ class CalxModelsTest {
 
     @Test
     fun apiClient_sendsBearerAuthAndParsesSettingsAndSleepUpsert() {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        var capturedAuth: String? = null
-        var capturedCalHeader: String? = null
-        var capturedSleepBody: String? = null
+        val serverSocket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val running = AtomicBoolean(true)
+        @Volatile var capturedAuth: String? = null
+        @Volatile var capturedCalHeader: String? = null
+        @Volatile var capturedSleepBody: String? = null
 
-        server.createContext("/v1/settings") { ex ->
-            capturedAuth = ex.requestHeaders.getFirst("Authorization")
-            capturedCalHeader = ex.requestHeaders.getFirst("X-Cal-Request")
-            val body = """{"auto_urgent_enabled":true,"auto_urgent_short_mins":1440,"auto_urgent_medium_mins":1440,"auto_urgent_long_mins":2880,"auto_sleep_enabled":true,"expected_bedtime_min":1380,"lie_in_bed_mins":15,"min_sleep_screen_off_mins":60,"alarm_snooze_filter_mins":20,"updated_at_ms":12345}"""
-            val bytes = body.toByteArray(StandardCharsets.UTF_8)
-            ex.responseHeaders.add("Content-Type", "application/json")
-            ex.sendResponseHeaders(200, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
+        val thread = Thread {
+            while (running.get()) {
+                val socket = try {
+                    serverSocket.accept()
+                } catch (_: Exception) {
+                    break
+                }
+                socket.use { s ->
+                    val reader = BufferedReader(InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))
+                    val requestLine = reader.readLine() ?: return@use
+                    val path = requestLine.split(" ").getOrNull(1).orEmpty()
+                    val headers = mutableMapOf<String, String>()
+                    var contentLength = 0
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        val colon = line.indexOf(':')
+                        if (colon > 0) {
+                            val k = line.substring(0, colon).trim().lowercase()
+                            val v = line.substring(colon + 1).trim()
+                            headers[k] = v
+                            if (k == "content-length") contentLength = v.toIntOrNull() ?: 0
+                        }
+                    }
+                    val reqBody = if (contentLength > 0) {
+                        val chars = CharArray(contentLength)
+                        var read = 0
+                        while (read < contentLength) {
+                            val n = reader.read(chars, read, contentLength - read)
+                            if (n <= 0) break
+                            read += n
+                        }
+                        String(chars, 0, read)
+                    } else {
+                        ""
+                    }
+
+                    val (status, respBody) = when (path) {
+                        "/v1/settings" -> {
+                            capturedAuth = headers["authorization"]
+                            capturedCalHeader = headers["x-cal-request"]
+                            "200 OK" to """{"auto_urgent_enabled":true,"auto_urgent_short_mins":1440,"auto_urgent_medium_mins":1440,"auto_urgent_long_mins":2880,"auto_sleep_enabled":true,"expected_bedtime_min":1380,"lie_in_bed_mins":15,"min_sleep_screen_off_mins":60,"alarm_snooze_filter_mins":20,"updated_at_ms":12345}"""
+                        }
+                        "/v1/sleep" -> {
+                            capturedSleepBody = reqBody
+                            "201 Created" to """{"id":"slp-1","screen_off_at_ms":1000,"sleep_start_ms":901000,"wake_at_ms":28801000,"lie_in_bed_mins":15,"dismissed_alarm_count":2,"source":"android_auto","external_id":"android-sleep-1000","created_at_ms":28801000,"updated_at_ms":28801000}"""
+                        }
+                        else -> "404 Not Found" to """{"error":"not found"}"""
+                    }
+
+                    val bodyBytes = respBody.toByteArray(StandardCharsets.UTF_8)
+                    val respHeader = "HTTP/1.1 $status\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        "Content-Length: ${bodyBytes.size}\r\n" +
+                        "Connection: close\r\n\r\n"
+                    val out = s.getOutputStream()
+                    out.write(respHeader.toByteArray(StandardCharsets.UTF_8))
+                    out.write(bodyBytes)
+                    out.flush()
+                }
+            }
         }
-        server.createContext("/v1/sleep") { ex ->
-            capturedSleepBody = ex.requestBody.bufferedReader(StandardCharsets.UTF_8).readText()
-            val body = """{"id":"slp-1","screen_off_at_ms":1000,"sleep_start_ms":901000,"wake_at_ms":28801000,"lie_in_bed_mins":15,"dismissed_alarm_count":2,"source":"android_auto","external_id":"android-sleep-1000","created_at_ms":28801000,"updated_at_ms":28801000}"""
-            val bytes = body.toByteArray(StandardCharsets.UTF_8)
-            ex.responseHeaders.add("Content-Type", "application/json")
-            ex.sendResponseHeaders(201, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
-        }
-        server.start()
+        thread.isDaemon = true
+        thread.start()
+
         try {
-            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
             val client = CalxApiClient(
                 serverUrlProvider = { baseUrl },
                 authTokenProvider = { "secret-token-xyz" },
@@ -257,7 +308,9 @@ class CalxModelsTest {
             assertEquals("android-sleep-1000", sent.getString("external_id"))
             assertEquals(15, sent.getInt("lie_in_bed_mins"))
         } finally {
-            server.stop(0)
+            running.set(false)
+            serverSocket.close()
+            thread.join(2000)
         }
     }
 }
