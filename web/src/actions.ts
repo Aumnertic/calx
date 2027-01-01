@@ -11,6 +11,7 @@ import type {
   FocusSessionView,
   Occurrence,
   ShareLinkResponse,
+  SleepSession,
   TaskDifficulty,
   TaskSize,
   TimeProfileDayType,
@@ -444,6 +445,52 @@ export function startRest(durationSecs = 300) {
 
 export function switchToFree() {
   return flowSwitch("/v1/flow/free", { label: "自由时间" }, { kind: "free" });
+}
+
+export async function editFocusSession(
+  sessionId: string,
+  body: { started_at_ms?: number; ended_at_ms?: number },
+): Promise<string | null> {
+  if (!canWrite()) return "当前为只读模式";
+  try {
+    await api<FocusSessionView>(`/v1/flow/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      body,
+      key: requestKey(),
+    });
+    toast("时间已更新");
+    queueRefresh(0);
+    return null;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      expireSession("登录已过期，请重新登录。");
+      return "登录已过期，请重新登录。";
+    }
+    return error instanceof Error ? error.message : "保存失败";
+  }
+}
+
+export async function editSleepSession(
+  sleepId: string,
+  body: { sleep_start_ms?: number; wake_at_ms?: number },
+): Promise<string | null> {
+  if (!canWrite()) return "当前为只读模式";
+  try {
+    await api<SleepSession>(`/v1/sleep/${encodeURIComponent(sleepId)}`, {
+      method: "PATCH",
+      body,
+      key: requestKey(),
+    });
+    toast("时间已更新");
+    queueRefresh(0);
+    return null;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      expireSession("登录已过期，请重新登录。");
+      return "登录已过期，请重新登录。";
+    }
+    return error instanceof Error ? error.message : "保存失败";
+  }
 }
 
 /* ── Task outcomes ───────────────────────────────────────── */

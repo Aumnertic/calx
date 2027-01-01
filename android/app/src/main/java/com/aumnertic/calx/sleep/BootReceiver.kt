@@ -19,7 +19,8 @@ class BootReceiver : BroadcastReceiver() {
         ) {
             val prefs = CalxPreferences(context)
             if (prefs.serviceEnabled && prefs.cachedSettings.autoSleepEnabled) {
-                SleepMonitorService.start(context)
+                SleepSyncWorker.schedulePeriodicWatchdog(context)
+                runCatching { SleepMonitorService.start(context) }
             }
         }
     }

@@ -74,12 +74,35 @@ export const weekdayLabel = (key: string) => `周${WEEKDAYS[weekdayIndex(key)]}`
 export const clock = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 
-export function relativeDay(key: string) {
-  const diff = Math.round((civil(key).getTime() - civil(today()).getTime()) / DAY_MS);
+/** Difference in ISO (Monday–Sunday) calendar weeks: 0 = same week, 1 = next week, -1 = last week. */
+export function isoWeekDiff(date: string, base: string): number {
+  return Math.round((civil(monday(date)).getTime() - civil(monday(base)).getTime()) / (7 * DAY_MS));
+}
+
+/** ISO-week-aware Chinese weekday relative to `base`: 周X (this week), 下周X (next week), 上周X (last week). */
+export function relativeWeekday(date: string, base: string): string {
+  const weekDiff = isoWeekDiff(date, base);
+  if (weekDiff === 0) return weekdayLabel(date);
+  if (weekDiff === 1) return `下${weekdayLabel(date)}`;
+  if (weekDiff === -1) return `上${weekdayLabel(date)}`;
+  return dayLabel(date);
+}
+
+export function relativeDay(key: string, base = today()) {
+  const diff = Math.round((civil(key).getTime() - civil(base).getTime()) / DAY_MS);
   if (diff === 0) return "今天";
   if (diff === 1) return "明天";
   if (diff === -1) return "昨天";
-  if (diff > 1 && diff < 7) return weekdayLabel(key);
+  if (diff > 1) {
+    const weekDiff = isoWeekDiff(key, base);
+    if (weekDiff === 0) return weekdayLabel(key);
+    if (weekDiff === 1) return `下${weekdayLabel(key)}`;
+    return dayLabel(key);
+  }
+  if (diff === -2) return "前天";
+  const weekDiff = isoWeekDiff(key, base);
+  if (weekDiff === 0) return weekdayLabel(key);
+  if (weekDiff === -1) return `上${weekdayLabel(key)}`;
   return dayLabel(key);
 }
 

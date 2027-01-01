@@ -31,6 +31,16 @@ export interface ActualBlock {
   todoId: string | null;
   current: boolean;
   sleep?: SleepSessionLike;
+  /** First real FocusSession DB id backing this block (null for synthetic gaps or sleep). */
+  firstSessionId: string | null;
+  /** Last real FocusSession DB id backing this block (equals firstSessionId unless merged). */
+  lastSessionId: string | null;
+  /** Unclamped DB start timestamp (before clipping to [dayStart, dayEnd]). */
+  origStartMs: number;
+  /** Unclamped DB end timestamp (null when the backing session is still open). */
+  origEndMs: number | null;
+  /** True when backed by a real FocusSession or SleepSession that can be edited via API. */
+  editable: boolean;
 }
 
 export interface LinkedSlice {
@@ -319,6 +329,11 @@ function overlaySleep(
         todoId: null,
         current: false,
         sleep: s,
+        firstSessionId: null,
+        lastSessionId: null,
+        origStartMs: s.sleep_start_ms,
+        origEndMs: s.wake_at_ms,
+        editable: true,
       });
     });
   }
@@ -361,8 +376,9 @@ function overlaySleep(
   for (const item of combined) {
     const prev = continuous[continuous.length - 1];
     if (prev && item.start > prev.end + 1_000) {
-      if (prev.kind === "free") {
+      if (prev.kind === "free" && !prev.editable) {
         prev.end = item.start;
+        prev.origEndMs = item.start;
       } else {
         continuous.push({
           id: `sleep-gap-${prev.end}-${item.start}`,
@@ -374,6 +390,11 @@ function overlaySleep(
           eventId: null,
           todoId: null,
           current: false,
+          firstSessionId: null,
+          lastSessionId: null,
+          origStartMs: prev.end,
+          origEndMs: item.start,
+          editable: false,
         });
       }
     }
@@ -384,11 +405,14 @@ function overlaySleep(
       tail &&
       tail.kind === "free" &&
       item.kind === "free" &&
+      tail.editable === item.editable &&
       tail.mergeKey === item.mergeKey &&
       snappedStart <= tail.end + 1_000
     ) {
       tail.end = Math.max(tail.end, item.end);
       tail.current = tail.current || item.current;
+      if (item.lastSessionId) tail.lastSessionId = item.lastSessionId;
+      tail.origEndMs = item.origEndMs;
       continue;
     }
     continuous.push({
@@ -403,40 +427,31 @@ function overlaySleep(
 }
 
 /**
- * Nonlinear height curve for one elementary interval `[t0, t1]` of duration `dtMins`.
+ * Unified strictly monotonic concave height curve for one elementary interval `[t0, t1]`
+ * of duration `dtMins` (shared 1:1 with Android).
  *
- * Calibrated active curve (`16 * ramp + 5.95 * dt^0.60`):
- *   - 5 min  -> ~32 px (legible single-line title)
- *   - 10 min -> ~40 px (legible single-line title, never vanishes)
- *   - 30 min -> ~62 px (title + time span)
- *   - 1 hour -> ~85 px (~2.15x taller than 10 min)
- *   - 2 hour -> ~121 px
- *   - 3 hour -> ~150 px (visibly much longer than 1 hour)
- *   - 4 hour -> ~176 px
+ * All real elapsed intervals (`active`, `sleep`, `free`) share ONE curve with NO
+ * kind-specific cap so longer intervals NEVER render shorter than shorter ones:
+ *   `16 * min(1, dt / 2) + 5.2 * dt^0.55`
+ *   - 5 min    -> ~28.6 px (legible single-line title)
+ *   - 10 min   -> ~34.4 px (legible single-line title, never vanishes)
+ *   - 30 min   -> ~49.8 px (title + time span)
+ *   - 1 hour   -> ~65.4 px
+ *   - 1h 38m   -> ~80.7 px
+ *   - 3 hours  -> ~106.4 px (visibly taller than 1h)
+ *   - 8 hours  -> ~171.1 px (visibly taller than 3h)
+ *   - 14h 47m  -> ~233.3 px (nearly 3x taller than 1h 38m, never inverted)
  *
- * Pure empty past `free` interval:
- *   - `20 * ramp + 18 * (dt / 30)^0.42`, capped at 88 px (4h idle -> ~63 px).
+ * Unelapsed future runway (`future`) uses a compact placeholder curve capped at 76 px.
  */
 export function intervalHeightPx(dtMins: number, kind: ScaleIntervalKind): number {
   if (dtMins <= 0) return 0;
-  switch (kind) {
-    case "active": {
-      const ramp = Math.min(1, dtMins / 2);
-      return Math.max(0.5, 16 * ramp + 5.95 * Math.pow(dtMins, 0.60));
-    }
-    case "sleep": {
-      const ramp = Math.min(1, dtMins / 2);
-      return Math.max(0.5, Math.min(140, 18 * ramp + 26 * Math.pow(dtMins / 30, 0.52)));
-    }
-    case "free": {
-      const ramp = Math.min(1, dtMins / 5);
-      return Math.max(0.5, Math.min(88, 20 * ramp + 18 * Math.pow(dtMins / 30, 0.42)));
-    }
-    case "future": {
-      const ramp = Math.min(1, dtMins / 5);
-      return Math.max(0.5, Math.min(76, 16 * ramp + 18 * Math.pow(dtMins / 30, 0.45)));
-    }
+  if (kind === "future") {
+    const ramp = Math.min(1, dtMins / 5);
+    return Math.max(0.5, Math.min(76, 16 * ramp + 18 * Math.pow(dtMins / 30, 0.45)));
   }
+  const ramp = Math.min(1, dtMins / 2);
+  return Math.max(0.5, 16 * ramp + 5.2 * Math.pow(dtMins, 0.55));
 }
 
 export function buildTimeScale(params: {
@@ -679,8 +694,9 @@ export function shapeDay(
 
     const prev = baseActuals[baseActuals.length - 1];
     if (prev && s.start > prev.end + 1_000) {
-      if (prev.kind === "free") {
+      if (prev.kind === "free" && !prev.editable) {
         prev.end = s.start;
+        prev.origEndMs = s.start;
       } else {
         baseActuals.push({
           id: `gap-${prev.end}-${s.start}`,
@@ -692,6 +708,11 @@ export function shapeDay(
           eventId: null,
           todoId: null,
           current: false,
+          firstSessionId: null,
+          lastSessionId: null,
+          origStartMs: prev.end,
+          origEndMs: s.start,
+          editable: false,
         });
       }
     }
@@ -699,12 +720,15 @@ export function shapeDay(
     const tail = baseActuals[baseActuals.length - 1];
     if (
       tail &&
+      tail.editable &&
       tail.kind === kind &&
       tail.mergeKey === mergeKey &&
       s.start - tail.end <= 1_000
     ) {
       tail.end = Math.max(tail.end, s.end);
       tail.current = tail.current || s.current;
+      tail.lastSessionId = s.id;
+      tail.origEndMs = s.ended_at_ms;
       if (!tail.label && cleanLabel) tail.label = s.resolvedLabel;
       continue;
     }
@@ -721,6 +745,11 @@ export function shapeDay(
       eventId: s.event_id ?? null,
       todoId: s.todo_id ?? null,
       current: s.current,
+      firstSessionId: s.id,
+      lastSessionId: s.id,
+      origStartMs: s.started_at_ms,
+      origEndMs: s.ended_at_ms,
+      editable: true,
     });
   }
 
@@ -733,8 +762,9 @@ export function shapeDay(
   if (!isPastDay) {
     const lastActual = actuals[actuals.length - 1];
     if (lastActual && !lastActual.current && lastActual.end < now - 1_000) {
-      if (lastActual.kind === "free") {
+      if (lastActual.kind === "free" && !lastActual.editable) {
         lastActual.end = now;
+        lastActual.origEndMs = now;
       } else {
         actuals.push({
           id: `tail-free-${lastActual.end}`,
@@ -746,6 +776,11 @@ export function shapeDay(
           eventId: null,
           todoId: null,
           current: false,
+          firstSessionId: null,
+          lastSessionId: null,
+          origStartMs: lastActual.end,
+          origEndMs: now,
+          editable: false,
         });
       }
     }

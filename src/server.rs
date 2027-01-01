@@ -6,13 +6,13 @@ use crate::{
     error::{Error, Result},
     events::{self, Action, Edit, EventQuery, NewEvent},
     flow::{
-        self, FreeFlowRequest, PublicFlowSnapshot, PutTimeProfilesRequest, RestFlowRequest,
-        StartFlowRequest,
+        self, EditSessionRequest, FreeFlowRequest, PublicFlowSnapshot, PutTimeProfilesRequest,
+        RestFlowRequest, StartFlowRequest,
     },
     goals::{self, GoalAction, GoalQuery, NewGoal},
     ics, mcp,
     settings::{self, UpdateSettingsRequest},
-    sleep::{self, RecordSleepRequest, SleepQuery},
+    sleep::{self, EditSleepRequest, RecordSleepRequest, SleepQuery},
     sync,
     todos::{self, DailyDoneRequest, DailySkipRequest, DeferRequest, NewTodo, TodoQuery},
     tracking::{
@@ -35,7 +35,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event as SseEvent, KeepAlive},
     },
-    routing::{delete, get, post},
+    routing::{get, patch, post},
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
@@ -89,13 +89,14 @@ pub fn router(app: App) -> Router {
         .route("/v1/flow/start", post(flow_start))
         .route("/v1/flow/rest", post(flow_rest))
         .route("/v1/flow/free", post(flow_free))
+        .route("/v1/flow/sessions/{id}", patch(edit_flow_session))
         .route(
             "/v1/time-profiles",
             get(get_time_profiles).put(put_time_profiles),
         )
         .route("/v1/settings", get(get_settings).put(put_settings))
         .route("/v1/sleep", get(list_sleep).post(record_sleep))
-        .route("/v1/sleep/{id}", delete(delete_sleep))
+        .route("/v1/sleep/{id}", patch(edit_sleep).delete(delete_sleep))
         .route("/v1/share-link", get(share_link))
         .route("/v1/events", get(list_events).post(add_event))
         .route("/v1/events/proposals", post(propose_event))
@@ -581,6 +582,18 @@ async fn flow_free(
     Ok(Json(switched))
 }
 
+async fn edit_flow_session(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Input(input): Input<EditSessionRequest>,
+) -> Result<impl IntoResponse> {
+    let updated = app
+        .db
+        .run(move |db| flow::edit_session_bounds(db, &id, input))
+        .await?;
+    Ok(Json(updated))
+}
+
 async fn get_time_profiles(State(app): State<App>) -> Result<impl IntoResponse> {
     let profiles = app.db.run(|db| db.read(flow::time_profiles)).await?;
     Ok(Json(profiles))
@@ -638,6 +651,15 @@ async fn record_sleep(
         StatusCode::OK
     };
     Ok((status, Json(session)))
+}
+
+async fn edit_sleep(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Input(input): Input<EditSleepRequest>,
+) -> Result<impl IntoResponse> {
+    let updated = app.db.run(move |db| sleep::edit(db, &id, input)).await?;
+    Ok(Json(updated))
 }
 
 async fn delete_sleep(

@@ -3486,3 +3486,255 @@ async fn sleep_sessions_crud_idempotency_public_sanitization_and_mcp_tools() {
     );
     assert_eq!(mcp_sleep["result"]["structuredContent"]["source"], "agent");
 }
+
+#[tokio::test]
+async fn edit_focus_session_bounds_preserves_24_7_contiguity_and_validates_overlaps() {
+    let (db, app) = server_with_share(None);
+    let base = db::now_ms() - 6 * 3_600_000;
+    let t = |mins: i64| base + mins * 60_000;
+
+    let read_chain = |db: &Db| -> Vec<(String, String, i64, Option<i64>)> {
+        db.read(|conn| {
+            Ok(conn
+                .prepare(
+                    "SELECT id, kind, started_at_ms, ended_at_ms
+                     FROM focus_sessions
+                     ORDER BY started_at_ms ASC, CASE WHEN ended_at_ms IS NULL THEN 1 ELSE 0 END ASC, id ASC",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<rusqlite::Result<_>>()?)
+        })
+        .unwrap()
+    };
+
+    let assert_contiguous = |chain: &[(String, String, i64, Option<i64>)]| {
+        assert!(!chain.is_empty());
+        let open_count = chain.iter().filter(|(_, _, _, e)| e.is_none()).count();
+        assert_eq!(open_count, 1, "must keep exactly one open session: {chain:?}");
+        assert!(
+            chain.last().unwrap().3.is_none(),
+            "open session must be last: {chain:?}"
+        );
+        for pair in chain.windows(2) {
+            let e0 = pair[0].3.expect("non-final session must be closed");
+            assert!(e0 > pair[0].2, "session must have positive duration: {:?}", pair[0]);
+            assert_eq!(e0, pair[1].2, "gap or overlap between {:?} and {:?}", pair[0], pair[1]);
+        }
+    };
+
+    // Seed contiguous chain:
+    // s1: working [0, 60]
+    // s2: free    [60, 90]
+    // s3: working [90, 150]
+    // s4: free    [150, 180]
+    // s5: resting [180, 210]
+    // s6: working [210, NULL] (open)
+    db.write(|tx| {
+        let mut ins = tx.prepare(
+            "INSERT INTO focus_sessions(id,kind,label,rest_target_secs,started_at_ms,ended_at_ms,created_at_ms,updated_at_ms)
+             VALUES (?1,?2,?3,?4,?5,?6,?5,?5)",
+        )?;
+        ins.execute(rusqlite::params!["s1", "working", "Task 1", None::<i64>, t(0), Some(t(60))])?;
+        ins.execute(rusqlite::params!["s2", "free", "自由时间", None::<i64>, t(60), Some(t(90))])?;
+        ins.execute(rusqlite::params!["s3", "working", "Task 2", None::<i64>, t(90), Some(t(150))])?;
+        ins.execute(rusqlite::params!["s4", "free", "自由时间", None::<i64>, t(150), Some(t(180))])?;
+        ins.execute(rusqlite::params!["s5", "resting", "休息", Some(300i64), t(180), Some(t(210))])?;
+        ins.execute(rusqlite::params!["s6", "working", "Open task", None::<i64>, t(210), None::<i64>])?;
+        Ok(())
+    })
+    .unwrap();
+
+    // 1. Validation & error cases
+    json_at(&app, "PATCH", "/v1/flow/sessions/nonexistent", Some("human-test"), json!({"started_at_ms": t(10)}), 404).await;
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({}), 400).await;
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(150), "ended_at_ms": t(150)}), 400).await;
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": db::now_ms() + 60_000}), 400).await;
+    json_at(&app, "PATCH", "/v1/flow/sessions/s6", Some("human-test"), json!({"ended_at_ms": t(240)}), 400).await;
+    json_at(&app, "PATCH", "/v1/flow/sessions/s6", Some("human-test"), json!({"started_at_ms": db::now_ms() + 60_000}), 400).await;
+    // Cannot cross before prev.started_at_ms (s2 starts at t(60))
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(55)}), 400).await;
+
+    // 2. Move closed s3 start earlier (90 -> 75): trims prev free s2 to [60, 75]
+    let cursor0 = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let res = json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(75)}), 200).await;
+    assert_eq!(res["started_at_ms"], t(75));
+    assert_eq!(res["ended_at_ms"], t(150));
+    assert!(db.read(|c| Ok(db::cursor(c)?)).unwrap() > cursor0);
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain[1], ("s2".into(), "free".into(), t(60), Some(t(75))));
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(75), Some(t(150))));
+
+    // 3. Move s3 start later (75 -> 85): extends prev free s2 to [60, 85]
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(85)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain[1], ("s2".into(), "free".into(), t(60), Some(t(85))));
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(85), Some(t(150))));
+
+    // 4. Move s3 start earlier to exact s2.started_at_ms (60): absorbs & deletes free s2!
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(60)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain.len(), 5);
+    assert_eq!(chain[0], ("s1".into(), "working".into(), t(0), Some(t(60))));
+    assert_eq!(chain[1], ("s3".into(), "working".into(), t(60), Some(t(150))));
+
+    // 5. Now prev of s3 is non-free s1 [0, 60]:
+    //    - Moving s3 start to 0 (covering non-free s1) MUST fail with 400!
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(0)}), 400).await;
+    //    - Moving s3 start earlier to 50 trims s1 to [0, 50]
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(50)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain[0], ("s1".into(), "working".into(), t(0), Some(t(50))));
+    assert_eq!(chain[1], ("s3".into(), "working".into(), t(50), Some(t(150))));
+    //    - Moving s3 start later (50 -> 65) after non-free s1 inserts a new free session [50, 65]!
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"started_at_ms": t(65)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain.len(), 6);
+    assert_eq!(chain[0], ("s1".into(), "working".into(), t(0), Some(t(50))));
+    assert_eq!(chain[1].1, "free");
+    assert_eq!(chain[1].2, t(50));
+    assert_eq!(chain[1].3, Some(t(65)));
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(65), Some(t(150))));
+
+    // 6. Move closed s3 end earlier (150 -> 140): pulls next free s4 to [140, 180]
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": t(140)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(65), Some(t(140))));
+    assert_eq!(chain[3], ("s4".into(), "free".into(), t(140), Some(t(180))));
+
+    // 7. Move s3 end later to exact s4.ended_at_ms (180): absorbs & deletes closed free s4!
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": t(180)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain.len(), 5);
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(65), Some(t(180))));
+    assert_eq!(chain[3], ("s5".into(), "resting".into(), t(180), Some(t(210))));
+
+    // 8. Now next of s3 is non-free s5 [180, 210]:
+    //    - Moving s3 end to 210 (covering non-free s5) or 220 MUST fail with 400!
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": t(210)}), 400).await;
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": t(220)}), 400).await;
+    //    - Moving s3 end later to 195 trims s5 to [195, 210]
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": t(195)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(65), Some(t(195))));
+    assert_eq!(chain[3], ("s5".into(), "resting".into(), t(195), Some(t(210))));
+    //    - Moving s3 end earlier (195 -> 185) before non-free s5 inserts a new free session [185, 195]!
+    json_at(&app, "PATCH", "/v1/flow/sessions/s3", Some("human-test"), json!({"ended_at_ms": t(185)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain.len(), 6);
+    assert_eq!(chain[2], ("s3".into(), "working".into(), t(65), Some(t(185))));
+    assert_eq!(chain[3].1, "free");
+    assert_eq!(chain[3].2, t(185));
+    assert_eq!(chain[3].3, Some(t(195)));
+    assert_eq!(chain[4], ("s5".into(), "resting".into(), t(195), Some(t(210))));
+
+    // 9. Edit open session s6 [210, NULL]:
+    //    - Move start earlier (210 -> 200): trims non-free s5 to [195, 200]
+    let open_earlier = json_at(&app, "PATCH", "/v1/flow/sessions/s6", Some("human-test"), json!({"started_at_ms": t(200)}), 200).await;
+    assert_eq!(open_earlier["started_at_ms"], t(200));
+    assert_eq!(open_earlier["ended_at_ms"], Value::Null);
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain[4], ("s5".into(), "resting".into(), t(195), Some(t(200))));
+    assert_eq!(chain[5], ("s6".into(), "working".into(), t(200), None));
+
+    //    - Move open s6 start later (200 -> 215): inserts new free gap [200, 215] after non-free s5
+    let open_later = json_at(&app, "PATCH", "/v1/flow/sessions/s6", Some("human-test"), json!({"started_at_ms": t(215)}), 200).await;
+    assert_eq!(open_later["started_at_ms"], t(215));
+    assert_eq!(open_later["ended_at_ms"], Value::Null);
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain.len(), 7);
+    assert_eq!(chain[5].1, "free");
+    assert_eq!(chain[5].2, t(200));
+    assert_eq!(chain[5].3, Some(t(215)));
+    assert_eq!(chain[6], ("s6".into(), "working".into(), t(215), None));
+
+    //    - Move open s6 start later again (215 -> 225): extends the free gap [200, 225]
+    json_at(&app, "PATCH", "/v1/flow/sessions/s6", Some("human-test"), json!({"started_at_ms": t(225)}), 200).await;
+    let chain = read_chain(&db);
+    assert_contiguous(&chain);
+    assert_eq!(chain.len(), 7);
+    assert_eq!(chain[5].2, t(200));
+    assert_eq!(chain[5].3, Some(t(225)));
+    assert_eq!(chain[6], ("s6".into(), "working".into(), t(225), None));
+}
+
+#[tokio::test]
+async fn patch_sleep_session_updates_bounds_validates_and_advances_cursor() {
+    let (db, app) = server_with_share(None);
+    let off_ms = ts_shanghai("2026-12-27T23:30:00");
+    let start_ms = ts_shanghai("2026-12-27T23:45:00");
+    let wake_ms = ts_shanghai("2026-12-28T07:15:00");
+
+    let created = json_at(
+        &app,
+        "POST",
+        "/v1/sleep",
+        Some("human-test"),
+        json!({
+            "screen_off_at_ms": off_ms,
+            "sleep_start_ms": start_ms,
+            "wake_at_ms": wake_ms,
+            "lie_in_bed_mins": 15
+        }),
+        201,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+
+    // Validation & 404
+    json_at(&app, "PATCH", "/v1/sleep/missing-id", Some("human-test"), json!({"wake_at_ms": wake_ms}), 404).await;
+    json_at(&app, "PATCH", &format!("/v1/sleep/{id}"), Some("human-test"), json!({}), 400).await;
+    json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/sleep/{id}"),
+        Some("human-test"),
+        json!({"sleep_start_ms": wake_ms, "wake_at_ms": wake_ms}),
+        400,
+    )
+    .await;
+
+    // Move sleep_start_ms earlier than original screen_off_at_ms and adjust wake_at_ms
+    let new_start = ts_shanghai("2026-12-27T23:10:00");
+    let new_wake = ts_shanghai("2026-12-28T07:40:00");
+    let cursor0 = db.read(|c| Ok(db::cursor(c)?)).unwrap();
+    let updated = json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/sleep/{id}"),
+        Some("human-test"),
+        json!({"sleep_start_ms": new_start, "wake_at_ms": new_wake}),
+        200,
+    )
+    .await;
+    assert_eq!(updated["id"], id);
+    assert_eq!(updated["sleep_start_ms"], new_start);
+    assert_eq!(updated["wake_at_ms"], new_wake);
+    assert_eq!(updated["screen_off_at_ms"], new_start);
+    assert!(updated["updated_at_ms"].as_i64().unwrap() > cursor0);
+    assert!(db.read(|c| Ok(db::cursor(c)?)).unwrap() > cursor0);
+
+    // Partial wake-only update
+    let wake_v2 = ts_shanghai("2026-12-28T07:20:00");
+    let partial = json_at(
+        &app,
+        "PATCH",
+        &format!("/v1/sleep/{id}"),
+        Some("human-test"),
+        json!({"wake_at_ms": wake_v2}),
+        200,
+    )
+    .await;
+    assert_eq!(partial["sleep_start_ms"], new_start);
+    assert_eq!(partial["wake_at_ms"], wake_v2);
+}

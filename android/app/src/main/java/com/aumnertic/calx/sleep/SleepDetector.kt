@@ -2,6 +2,7 @@ package com.aumnertic.calx.sleep
 
 import com.aumnertic.calx.data.FlowSettings
 import com.aumnertic.calx.data.SleepUpload
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -227,6 +228,146 @@ class SleepDetector(initialConfig: SleepConfig = SleepConfig()) {
         lastConfirmedCycle = null
         lastEmittedRecord = null
     }
+
+    /**
+     * Serializes the full detector state machine to JSON so [SleepMonitorService] can survive
+     * aggressive OEM process kills mid-night without losing `screenOffAtMs` or alarm counts.
+     */
+    fun exportStateJson(): String {
+        val root = JSONObject()
+        root.put("schema_version", 1)
+        active?.let { a ->
+            root.put("active", JSONObject().apply {
+                put("cycle_date", a.cycle.cycleDate.toString())
+                put("bedtime_ms", a.cycle.bedtimeMs)
+                put("screen_off_at_ms", a.screenOffAtMs)
+                put("started_before_bedtime", a.startedBeforeBedtime)
+                put("dismissed_alarm_count", a.dismissedAlarmCount)
+                put("is_resleep_extension", a.isResleepExtension)
+            })
+        }
+        pendingWake?.let { pw ->
+            root.put("pending_wake", encodePendingWake(pw))
+        }
+        backToSleep?.let { bts ->
+            root.put("back_to_sleep", JSONObject().apply {
+                put("pending_wake", encodePendingWake(bts.pendingWake))
+                put("back_off_at_ms", bts.backOffAtMs)
+                put("required_off_ms", bts.requiredOffMs)
+                put("count_alarm_on_merge", bts.countAlarmOnMerge)
+            })
+        }
+        lastAlarmTriggeredAtMs?.let { root.put("last_alarm_triggered_at_ms", it) }
+        lastKnownNextAlarmAtMs?.let { root.put("last_known_next_alarm_at_ms", it) }
+        lastConfirmedCycle?.let { cc ->
+            root.put("last_confirmed_cycle", JSONObject().apply {
+                put("cycle_date", cc.cycleDate.toString())
+                put("bedtime_ms", cc.bedtimeMs)
+                put("record", encodeDetectedRecord(cc.record))
+                put("daytime_guard_armed", cc.daytimeGuardArmed)
+            })
+        }
+        lastEmittedRecord?.let { rec ->
+            root.put("last_emitted_record", encodeDetectedRecord(rec))
+        }
+        return root.toString()
+    }
+
+    /**
+     * Restores previously exported JSON state. Returns true if restored cleanly, false otherwise.
+     */
+    fun restoreStateJson(json: String?): Boolean {
+        if (json.isNullOrBlank()) return false
+        return runCatching {
+            val root = JSONObject(json)
+            val restoredActive = root.optJSONObject("active")?.let { a ->
+                ActiveCandidate(
+                    cycle = NightCycle(
+                        cycleDate = LocalDate.parse(a.getString("cycle_date")),
+                        bedtimeMs = a.getLong("bedtime_ms"),
+                    ),
+                    screenOffAtMs = a.getLong("screen_off_at_ms"),
+                    startedBeforeBedtime = a.optBoolean("started_before_bedtime", false),
+                    dismissedAlarmCount = a.optInt("dismissed_alarm_count", 0),
+                    isResleepExtension = a.optBoolean("is_resleep_extension", false),
+                )
+            }
+            val restoredPending = root.optJSONObject("pending_wake")?.let(::decodePendingWake)
+            val restoredBackToSleep = root.optJSONObject("back_to_sleep")?.let { b ->
+                BackToSleepCheck(
+                    pendingWake = decodePendingWake(b.getJSONObject("pending_wake")),
+                    backOffAtMs = b.getLong("back_off_at_ms"),
+                    requiredOffMs = b.getLong("required_off_ms"),
+                    countAlarmOnMerge = b.optBoolean("count_alarm_on_merge", false),
+                )
+            }
+            val restoredLastAlarm = root.optLongOrNull("last_alarm_triggered_at_ms")
+            val restoredNextAlarm = root.optLongOrNull("last_known_next_alarm_at_ms")
+            val restoredConfirmed = root.optJSONObject("last_confirmed_cycle")?.let { cc ->
+                ConfirmedCycle(
+                    cycleDate = LocalDate.parse(cc.getString("cycle_date")),
+                    bedtimeMs = cc.getLong("bedtime_ms"),
+                    record = decodeDetectedRecord(cc.getJSONObject("record")),
+                    daytimeGuardArmed = cc.optBoolean("daytime_guard_armed", false),
+                )
+            }
+            val restoredEmitted = root.optJSONObject("last_emitted_record")?.let(::decodeDetectedRecord)
+
+            active = if (config.autoSleepEnabled) restoredActive else null
+            pendingWake = if (config.autoSleepEnabled) restoredPending else null
+            backToSleep = if (config.autoSleepEnabled) restoredBackToSleep else null
+            lastAlarmTriggeredAtMs = restoredLastAlarm
+            lastKnownNextAlarmAtMs = restoredNextAlarm
+            lastConfirmedCycle = restoredConfirmed
+            lastEmittedRecord = restoredEmitted
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun encodePendingWake(pw: PendingWake): JSONObject = JSONObject().apply {
+        put("candidate_wake_ms", pw.candidateWakeMs)
+        put("current_screen_on_ms", pw.currentScreenOnMs)
+        put("unlocked", pw.unlocked)
+        pw.firstUnlockedAtMs?.let { put("first_unlocked_at_ms", it) }
+        put("in_alarm_context", pw.inAlarmContext)
+        put("is_evening_short_off", pw.isEveningShortOff)
+        put("alarm_counted_for_this_wake", pw.alarmCountedForThisWake)
+    }
+
+    private fun decodePendingWake(obj: JSONObject): PendingWake = PendingWake(
+        candidateWakeMs = obj.getLong("candidate_wake_ms"),
+        currentScreenOnMs = obj.getLong("current_screen_on_ms"),
+        unlocked = obj.optBoolean("unlocked", false),
+        firstUnlockedAtMs = obj.optLongOrNull("first_unlocked_at_ms"),
+        inAlarmContext = obj.optBoolean("in_alarm_context", false),
+        isEveningShortOff = obj.optBoolean("is_evening_short_off", false),
+        alarmCountedForThisWake = obj.optBoolean("alarm_counted_for_this_wake", false),
+    )
+
+    private fun encodeDetectedRecord(rec: DetectedSleepRecord): JSONObject = JSONObject().apply {
+        put("external_id", rec.externalId)
+        put("screen_off_at_ms", rec.screenOffAtMs)
+        put("sleep_start_ms", rec.sleepStartMs)
+        put("wake_at_ms", rec.wakeAtMs)
+        put("lie_in_bed_mins", rec.lieInBedMins)
+        put("dismissed_alarm_count", rec.dismissedAlarmCount)
+        put("source", rec.source)
+        put("is_update", rec.isUpdate)
+    }
+
+    private fun decodeDetectedRecord(obj: JSONObject): DetectedSleepRecord = DetectedSleepRecord(
+        externalId = obj.getString("external_id"),
+        screenOffAtMs = obj.getLong("screen_off_at_ms"),
+        sleepStartMs = obj.getLong("sleep_start_ms"),
+        wakeAtMs = obj.getLong("wake_at_ms"),
+        lieInBedMins = obj.getInt("lie_in_bed_mins"),
+        dismissedAlarmCount = obj.optInt("dismissed_alarm_count", 0),
+        source = obj.optString("source", "android_auto"),
+        isUpdate = obj.optBoolean("is_update", false),
+    )
+
+    private fun JSONObject.optLongOrNull(key: String): Long? =
+        if (has(key) && !isNull(key)) optLong(key) else null
 
     private fun resetTransientState() {
         active = null

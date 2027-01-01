@@ -238,6 +238,10 @@ data class FlowSnapshot(
     val shareEnabled: Boolean = false,
 ) {
     val allRanked: List<RankedTodo> get() = top3 + rest
+
+    companion object {
+        fun fromJson(obj: JSONObject): FlowSnapshot = CalxJson.parseFlowSnapshot(obj)
+    }
 }
 
 data class TodoCreateInput(

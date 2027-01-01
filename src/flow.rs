@@ -125,6 +125,13 @@ pub struct FreeFlowRequest {
     pub label: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditSessionRequest {
+    pub started_at_ms: Option<i64>,
+    pub ended_at_ms: Option<i64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TimeProfile {
     pub id: String,
@@ -691,6 +698,202 @@ pub fn free(db: &Db, request: FreeFlowRequest) -> Result<FlowSwitchResponse> {
         .unwrap_or("自由时间")
         .to_owned();
     db.write(|tx| switch_tx(tx, "free", None, None, label, None))
+}
+
+/// Edit the start/end bounds of a FocusSession while strictly preserving the 24/7
+/// contiguous Reality stream invariant in a single transaction.
+pub fn edit_session_bounds(
+    db: &Db,
+    id: &str,
+    request: EditSessionRequest,
+) -> Result<FocusSessionView> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(Error::NotFound("focus_session"));
+    }
+    if request.started_at_ms.is_none() && request.ended_at_ms.is_none() {
+        return Err(Error::invalid("started_at_ms or ended_at_ms is required"));
+    }
+    if let Some(ts) = request.started_at_ms {
+        time::timestamp(ts)?;
+    }
+    if let Some(ts) = request.ended_at_ms {
+        time::timestamp(ts)?;
+    }
+
+    db.write(|tx| {
+        let now = db::change_time(tx)?;
+        let mut s = tx
+            .prepare_cached("SELECT * FROM focus_sessions WHERE id = ?1")?
+            .query_row([id], FocusSession::row)
+            .optional()?
+            .ok_or(Error::NotFound("focus_session"))?;
+
+        let (new_start, new_end_opt) = match s.ended_at_ms {
+            None => {
+                if request.ended_at_ms.is_some() {
+                    return Err(Error::invalid("cannot set ended_at_ms on an open session"));
+                }
+                let start = request.started_at_ms.unwrap_or(s.started_at_ms);
+                if start > now {
+                    return Err(Error::invalid("开始时间不能晚于当前时间"));
+                }
+                (start, None)
+            }
+            Some(old_end) => {
+                let start = request.started_at_ms.unwrap_or(s.started_at_ms);
+                let end = request.ended_at_ms.unwrap_or(old_end);
+                if start >= end {
+                    return Err(Error::invalid("开始时间必须早于结束时间"));
+                }
+                if end > now {
+                    return Err(Error::invalid("结束时间不能晚于当前时间"));
+                }
+                (start, Some(end))
+            }
+        };
+
+        let prev = tx
+            .prepare_cached(
+                "SELECT * FROM focus_sessions
+                 WHERE id <> ?1
+                   AND ended_at_ms IS NOT NULL
+                   AND ended_at_ms <= ?2
+                   AND started_at_ms <= ?2
+                   AND NOT (started_at_ms = ?2 AND ended_at_ms = ?2 AND id >= ?1)
+                 ORDER BY ended_at_ms DESC, started_at_ms DESC, id DESC
+                 LIMIT 1",
+            )?
+            .query_row(params![&s.id, s.started_at_ms], FocusSession::row)
+            .optional()?;
+
+        let next = if let Some(old_end) = s.ended_at_ms {
+            tx.prepare_cached(
+                "SELECT * FROM focus_sessions
+                 WHERE id <> ?1
+                   AND started_at_ms >= ?2
+                   AND (ended_at_ms IS NULL OR ended_at_ms >= ?2)
+                   AND NOT (started_at_ms = ?2 AND ended_at_ms = ?2 AND id <= ?1)
+                 ORDER BY started_at_ms ASC,
+                          CASE WHEN ended_at_ms IS NULL THEN 1 ELSE 0 END ASC,
+                          ended_at_ms ASC,
+                          id ASC
+                 LIMIT 1",
+            )?
+            .query_row(params![&s.id, old_end], FocusSession::row)
+            .optional()?
+        } else {
+            None
+        };
+
+        // Adjust immediately preceding session boundary when start moves.
+        if new_start != s.started_at_ms
+            && let Some(prev) = prev
+        {
+            if new_start < s.started_at_ms {
+                if new_start < prev.started_at_ms {
+                    return Err(Error::invalid("开始时间不能早于上一段记录的开始时间"));
+                }
+                if new_start == prev.started_at_ms {
+                    if prev.kind == "free" {
+                        tx.prepare_cached("DELETE FROM focus_sessions WHERE id = ?1")?
+                            .execute([&prev.id])?;
+                    } else {
+                        return Err(Error::invalid("开始时间不能覆盖上一段专注或休息记录"));
+                    }
+                } else if prev.ended_at_ms.is_some_and(|e| e > new_start) {
+                    tx.prepare_cached(
+                        "UPDATE focus_sessions
+                         SET ended_at_ms = ?1, updated_at_ms = ?2
+                         WHERE id = ?3",
+                    )?
+                    .execute(params![new_start, now, prev.id])?;
+                }
+            } else if prev.kind == "free" {
+                tx.prepare_cached(
+                    "UPDATE focus_sessions
+                     SET ended_at_ms = ?1, updated_at_ms = ?2
+                     WHERE id = ?3",
+                )?
+                .execute(params![new_start, now, prev.id])?;
+            } else {
+                let filler = FocusSession {
+                    id: db::new_id(),
+                    kind: "free".into(),
+                    todo_id: None,
+                    event_id: None,
+                    label: "自由时间".into(),
+                    rest_target_secs: None,
+                    started_at_ms: s.started_at_ms,
+                    ended_at_ms: Some(new_start),
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                };
+                insert_session_tx(tx, &filler)?;
+            }
+        }
+
+        // Adjust immediately following session boundary when closed end moves.
+        if let (Some(old_end), Some(new_end)) = (s.ended_at_ms, new_end_opt)
+            && new_end != old_end
+            && let Some(next) = next
+        {
+            if new_end > old_end {
+                let next_limit = next.ended_at_ms.unwrap_or(now);
+                if new_end > next_limit {
+                    return Err(Error::invalid("结束时间不能晚于下一段记录的结束时间"));
+                }
+                if new_end == next_limit {
+                    if next.kind == "free" && next.ended_at_ms.is_some() {
+                        tx.prepare_cached("DELETE FROM focus_sessions WHERE id = ?1")?
+                            .execute([&next.id])?;
+                    } else {
+                        return Err(Error::invalid("结束时间不能覆盖下一段记录"));
+                    }
+                } else if next.started_at_ms < new_end {
+                    tx.prepare_cached(
+                        "UPDATE focus_sessions
+                         SET started_at_ms = ?1, updated_at_ms = ?2
+                         WHERE id = ?3",
+                    )?
+                    .execute(params![new_end, now, next.id])?;
+                }
+            } else if next.kind == "free" {
+                tx.prepare_cached(
+                    "UPDATE focus_sessions
+                     SET started_at_ms = ?1, updated_at_ms = ?2
+                     WHERE id = ?3",
+                )?
+                .execute(params![new_end, now, next.id])?;
+            } else {
+                let filler = FocusSession {
+                    id: db::new_id(),
+                    kind: "free".into(),
+                    todo_id: None,
+                    event_id: None,
+                    label: "自由时间".into(),
+                    rest_target_secs: None,
+                    started_at_ms: new_end,
+                    ended_at_ms: Some(old_end),
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                };
+                insert_session_tx(tx, &filler)?;
+            }
+        }
+
+        tx.prepare_cached(
+            "UPDATE focus_sessions
+             SET started_at_ms = ?1, ended_at_ms = ?2, updated_at_ms = ?3
+             WHERE id = ?4",
+        )?
+        .execute(params![new_start, new_end_opt, now, s.id])?;
+
+        s.started_at_ms = new_start;
+        s.ended_at_ms = new_end_opt;
+        s.updated_at_ms = now;
+        Ok(s.view(now))
+    })
 }
 
 /// Idempotently ensure the 24/7 FocusSession stream has an open session.

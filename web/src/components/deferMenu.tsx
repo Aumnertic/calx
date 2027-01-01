@@ -1,5 +1,5 @@
 import { deferTodo } from "../actions";
-import { DAY_MS, addDays, dayLabel, instant, localParts, weekdayIndex, weekdayLabel } from "../time";
+import { addDays, instant, localParts, relativeDay, relativeWeekday, weekdayIndex } from "../time";
 import type { Todo } from "../types";
 import { Clock, Reopen } from "./Icons";
 import type { MenuItem } from "./Menu";
@@ -14,14 +14,7 @@ function safePresetMs(date: string, time: string, tz: string): number | null {
 }
 
 function relativeToFlow(dateKey: string, flowDate: string): string {
-  const diff = Math.round(
-    (Date.parse(`${dateKey}T00:00:00Z`) - Date.parse(`${flowDate}T00:00:00Z`)) / DAY_MS,
-  );
-  if (diff === 0) return "今天";
-  if (diff === 1) return "明天";
-  if (diff === -1) return "昨天";
-  if (diff > 1 && diff < 7) return weekdayLabel(dateKey);
-  return dayLabel(dateKey);
+  return relativeDay(dateKey, flowDate);
 }
 
 export interface DeadlineCutoff {
@@ -118,7 +111,7 @@ export function buildDeferSubmenu(todo: Todo, flowDate: string, nowMs: number, t
   if (tomorrowMs && tomorrowMs > nowMs) {
     items.push({
       label: "明天",
-      hint: `${weekdayLabel(tomorrowDate)} 09:00`,
+      hint: `${relativeWeekday(tomorrowDate, flowDate)} 09:00`,
       warn: warnIfLate(tomorrowMs),
       onSelect: () => void deferTodo(todo, tomorrowMs),
     });
@@ -156,7 +149,7 @@ export function buildDeferSubmenu(todo: Todo, flowDate: string, nowMs: number, t
   if (plus3Ms && plus3Ms > nowMs) {
     items.push({
       label: "3 天后",
-      hint: `${weekdayLabel(plus3Date)} 09:00`,
+      hint: `${relativeWeekday(plus3Date, flowDate)} 09:00`,
       warn: warnIfLate(plus3Ms),
       onSelect: () => void deferTodo(todo, plus3Ms),
     });

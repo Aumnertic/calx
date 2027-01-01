@@ -67,6 +67,28 @@ class CalxPreferences(context: Context) {
             editor.apply()
         }
 
+    var detectorStateJson: String?
+        get() = prefs.getString(KEY_DETECTOR_STATE_JSON, null)
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) editor.remove(KEY_DETECTOR_STATE_JSON) else editor.putString(KEY_DETECTOR_STATE_JSON, value)
+            editor.apply()
+        }
+
+    var cachedFlowJson: String?
+        get() = prefs.getString(KEY_CACHED_FLOW_JSON, null)
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) editor.remove(KEY_CACHED_FLOW_JSON) else editor.putString(KEY_CACHED_FLOW_JSON, value)
+            editor.apply()
+        }
+
+    var batteryWhitelistPrompted: Boolean
+        get() = prefs.getBoolean(KEY_BATTERY_WHITELIST_PROMPTED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_BATTERY_WHITELIST_PROMPTED, value).apply()
+        }
+
     @Synchronized
     fun getLocalSleepLogs(): List<LocalSleepLog> {
         val raw = prefs.getString(KEY_SLEEP_LOGS, null) ?: return emptyList()
@@ -158,5 +180,8 @@ class CalxPreferences(context: Context) {
         private const val KEY_PENDING_SLEEP_UPLOADS = "pending_sleep_uploads"
         private const val KEY_LAST_SYNC_AT_MS = "last_sync_at_ms"
         private const val KEY_LAST_SYNC_ERROR = "last_sync_error"
+        private const val KEY_DETECTOR_STATE_JSON = "detector_state_json"
+        private const val KEY_CACHED_FLOW_JSON = "cached_flow_json"
+        private const val KEY_BATTERY_WHITELIST_PROMPTED = "battery_whitelist_prompted"
     }
 }

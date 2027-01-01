@@ -2,8 +2,10 @@ package com.aumnertic.calx.data
 
 import android.content.Context
 import com.aumnertic.calx.sleep.SleepMonitorService
+import com.aumnertic.calx.sleep.SleepSyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Single source of truth for Calx Android UI & background sleep service.
@@ -41,6 +43,16 @@ class CalxRepository private constructor(
 
     fun getCachedSettings(): FlowSettings = preferences.cachedSettings
 
+    fun getCachedFlow(): FlowSnapshot? {
+        val raw = preferences.cachedFlowJson ?: return null
+        return runCatching { CalxJson.parseFlowSnapshot(JSONObject(raw)) }.getOrNull()
+    }
+
+    fun hasPromptedBatteryWhitelist(): Boolean = preferences.batteryWhitelistPrompted
+    fun setPromptedBatteryWhitelist(prompted: Boolean) {
+        preferences.batteryWhitelistPrompted = prompted
+    }
+
     suspend fun testConnection(
         serverUrl: String? = null,
         authToken: String? = null,
@@ -53,11 +65,29 @@ class CalxRepository private constructor(
     }
 
     suspend fun fetchFlow(date: String? = null): FlowSnapshot = withContext(Dispatchers.IO) {
-        val snapshot = api.getFlow(date)
+        val raw = api.getFlowRaw(date)
+        val snapshot = CalxJson.parseFlowSnapshot(JSONObject(raw))
         if (date.isNullOrBlank()) {
+            preferences.cachedFlowJson = raw
             preferences.cachedSettings = snapshot.settings
         }
         snapshot
+    }
+
+    suspend fun editFocusSession(
+        id: String,
+        startedAtMs: Long? = null,
+        endedAtMs: Long? = null,
+    ): FocusSessionView = withContext(Dispatchers.IO) {
+        api.patchFocusSession(id = id, startedAtMs = startedAtMs, endedAtMs = endedAtMs)
+    }
+
+    suspend fun editSleepSession(
+        id: String,
+        sleepStartMs: Long? = null,
+        wakeAtMs: Long? = null,
+    ): SleepSession = withContext(Dispatchers.IO) {
+        api.patchSleepSession(id = id, sleepStartMs = sleepStartMs, wakeAtMs = wakeAtMs)
     }
 
     suspend fun startFocus(
@@ -168,6 +198,7 @@ class CalxRepository private constructor(
         }.onFailure { err ->
             preferences.enqueueSleepUpload(upload)
             preferences.markSleepLogError(upload.externalId, err.message ?: "上传失败，待重试")
+            SleepSyncWorker.enqueueImmediateSync(appContext)
         }
     }
 

@@ -8,8 +8,9 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToLong
 
 object CalxFormatting {
@@ -121,6 +122,21 @@ object CalxFormatting {
         return formatHeaderDate(dateStr)
     }
 
+    /** Web DayShape-aligned compact heading: "今天 · 1月1日 周五", "昨天 · 12月31日 周四". */
+    fun formatTimelineDayHeading(dateStr: String, todayStr: String): String {
+        val d = runCatching { LocalDate.parse(dateStr, DATE_FMT) }.getOrNull() ?: return dateStr
+        val compact = "${d.monthValue}月${d.dayOfMonth}日 ${weekdayLabel(dateStr)}"
+        return when (dateStr) {
+            todayStr -> "今天 · $compact"
+            addDays(todayStr, -1) -> "昨天 · $compact"
+            addDays(todayStr, -2) -> "前天 · $compact"
+            else -> compact
+        }
+    }
+
+    fun hourTickText(epochMs: Long, dayEndMs: Long, tzId: String?): String =
+        if (epochMs >= dayEndMs) "24:00" else hhmm(epochMs, tzId)
+
     fun dayBoundsMs(dateStr: String, tzId: String?): Pair<Long, Long> {
         val zone = zoneOf(tzId)
         val d = runCatching { LocalDate.parse(dateStr, DATE_FMT) }.getOrElse { LocalDate.now(zone) }
@@ -172,14 +188,39 @@ object CalxFormatting {
         }
     }
 
+    private fun isoMonday(d: LocalDate): LocalDate =
+        d.minusDays((d.dayOfWeek.value - 1).toLong())
+
+    /** ISO Mon–Sun week offset of [dateStr] relative to [todayStr] (0 = same week, 1 = next week, -1 = last week). */
+    fun isoWeekDiff(dateStr: String, todayStr: String): Long {
+        val d = runCatching { LocalDate.parse(dateStr, DATE_FMT) }.getOrNull() ?: return 0L
+        val today = runCatching { LocalDate.parse(todayStr, DATE_FMT) }.getOrNull() ?: return 0L
+        return ChronoUnit.WEEKS.between(isoMonday(today), isoMonday(d))
+    }
+
+    /** Relative weekday label: "周X" (same ISO week), "下周X" (next ISO week), or "上周X" (previous ISO week). */
+    fun relativeWeekdayLabel(dateStr: String, todayStr: String): String {
+        val base = weekdayLabel(dateStr)
+        return when (isoWeekDiff(dateStr, todayStr)) {
+            1L -> "下$base"
+            -1L -> "上$base"
+            else -> base
+        }
+    }
+
     fun dateWord(dateStr: String, todayStr: String): String {
         val d = runCatching { LocalDate.parse(dateStr, DATE_FMT) }.getOrNull() ?: return dateStr
         val today = runCatching { LocalDate.parse(todayStr, DATE_FMT) }.getOrNull() ?: return dateStr
         val days = ChronoUnit.DAYS.between(today, d)
-        return when {
-            days in 2..6 -> weekdayLabel(dateStr)
-            else -> "${d.monthValue} 月 ${d.dayOfMonth} 日"
+        if (days > 1L) {
+            val weekDiff = ChronoUnit.WEEKS.between(isoMonday(today), isoMonday(d))
+            return when (weekDiff) {
+                0L -> weekdayLabel(dateStr)
+                1L -> "下${weekdayLabel(dateStr)}"
+                else -> "${d.monthValue} 月 ${d.dayOfMonth} 日"
+            }
         }
+        return "${d.monthValue} 月 ${d.dayOfMonth} 日"
     }
 
     fun pastDateWord(dateStr: String, todayStr: String): String {
@@ -187,11 +228,17 @@ object CalxFormatting {
         val today = runCatching { LocalDate.parse(todayStr, DATE_FMT) }.getOrNull() ?: return dateStr
         val days = ChronoUnit.DAYS.between(d, today)
         return when {
-            days <= 0 -> "今天"
+            days <= 0L -> "今天"
             days == 1L -> "昨天"
             days == 2L -> "前天"
-            days < 7L -> weekdayLabel(dateStr)
-            else -> "${d.monthValue} 月 ${d.dayOfMonth} 日"
+            else -> {
+                val weekDiff = ChronoUnit.WEEKS.between(isoMonday(today), isoMonday(d))
+                when (weekDiff) {
+                    0L -> weekdayLabel(dateStr)
+                    -1L -> "上${weekdayLabel(dateStr)}"
+                    else -> "${d.monthValue} 月 ${d.dayOfMonth} 日"
+                }
+            }
         }
     }
 
@@ -255,21 +302,23 @@ object CalxFormatting {
     }
 
     /**
-     * Nonlinear vertical height mapping (in dp) for the multi-day timeline:
-     * - 10m active block -> ~36dp (legible title + span)
-     * - 1h active block -> ~86dp
-     * - 3h active block -> ~125dp (visibly taller than 1h)
-     * - 7.5h sleep block -> ~158dp (substantial yet calm)
-     * - Idle / free gaps -> compressed 26dp..52dp
+     * Unified strictly monotonic concave height curve (in dp) matching Web `dayScale.ts` 1:1:
+     * - ALL real elapsed intervals (`active`, `sleep`, `free`):
+     *     `16 * min(1, dt / 2) + 5.2 * dt^0.55`
+     *     (5m ≈ 28.6dp, 10m ≈ 34.4dp, 30m ≈ 49.8dp, 1h ≈ 65.4dp, 3h ≈ 106.4dp, 8h ≈ 171.1dp, 14h47m ≈ 233.3dp)
+     * - Future empty placeholder (`"之后都空着"`):
+     *     `min(76, 16 * min(1, dt / 5) + 18 * (dt / 30)^0.45)`
      */
-    fun nonlinearHeightDp(durationMins: Float, isIdle: Boolean): Float {
-        val m = durationMins.coerceAtLeast(1f)
-        if (isIdle) {
-            return (26f + 8.5f * ln(1f + m / 25f)).coerceIn(26f, 52f)
+    fun intervalHeightDp(dtMins: Double, isFuture: Boolean = false): Float {
+        if (dtMins <= 0.0) return 0f
+        if (isFuture) {
+            val ramp = min(1.0, dtMins / 5.0)
+            return max(0.5, min(76.0, 16.0 * ramp + 18.0 * (dtMins / 30.0).pow(0.45))).toFloat()
         }
-        if (m <= 10f) {
-            return (28f + m * 0.8f).coerceAtLeast(32f)
-        }
-        return (36f + 37.5f * ln(1f + (m - 10f) / 18f)).coerceIn(36f, 172f)
+        val ramp = min(1.0, dtMins / 2.0)
+        return max(0.5, 16.0 * ramp + 5.2 * dtMins.pow(0.55)).toFloat()
     }
+
+    fun nonlinearHeightDp(durationMins: Float, isIdle: Boolean = false): Float =
+        intervalHeightDp(durationMins.toDouble(), isFuture = isIdle)
 }

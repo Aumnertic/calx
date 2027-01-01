@@ -1705,9 +1705,166 @@
 @media (prefers-reduced-motion: reduce) {
   .day.day-timeline *,
   .day.day-timeline *::before,
-  .day.day-timeline *::after {
+  .day.day-timeline *::after,
+  .ds-edit-pop,
+  .ds-edit-pop * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Active highlight on timeline block while right-click editor is open */
+.day.day-timeline .sp-blk[data-editing] {
+  z-index: 4;
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent-rim),
+    inset -1px 0 0 var(--accent-rim);
+}
+
+/* ── Right-click Timeline Block Time Editor Popover (portaled to body) ── */
+.ds-edit-pop {
+  position: fixed;
+  z-index: 90;
+  width: 268px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 13px 11px;
+  border-radius: var(--r-card);
+  background: var(--elevated);
+  border: 1px solid var(--edge);
+  box-shadow: var(--shadow-menu);
+  color: var(--ink);
+  font: 13px/1.4 var(--sans);
+}
+
+.ds-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.ds-edit-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: 600 12.5px/16px var(--sans);
+  color: var(--title);
+}
+
+.ds-edit-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-edit-title > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--work);
+}
+
+.ds-edit-title[data-kind="resting"] > i {
+  background: var(--rest);
+}
+
+.ds-edit-title[data-kind="free"] > i {
+  background: var(--muted);
+}
+
+.ds-edit-title[data-kind="sleeping"] > i {
+  background: #7b84b8;
+}
+
+:root[data-theme="light"] .ds-edit-title[data-kind="sleeping"] > i {
+  background: #586299;
+}
+
+.ds-edit-date {
+  flex: none;
+  font: 500 11px/16px var(--num);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ds-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ds-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ds-edit-field > span {
+  font: 500 11px/14px var(--sans);
+  color: var(--muted);
+}
+
+.ds-edit-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--surface-btn-border);
+  background: var(--surface-field);
+  color: var(--title);
+  font: 500 13px/1 var(--num);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.ds-edit-input:focus {
+  border-color: var(--accent-rim);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ds-edit-readonly {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: var(--r-control);
+  background: var(--inset);
+  border: 1px dashed var(--edge);
+  font: 500 12px/1 var(--sans);
+  color: var(--muted);
+}
+
+.ds-edit-dur {
+  font: 500 11.5px/16px var(--num);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-edit-dur[data-invalid] {
+  color: var(--due);
+}
+
+.ds-edit-err {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--r-cell);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font: 500 11.5px/16px var(--sans);
+}
+
+.ds-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 2px;
 }

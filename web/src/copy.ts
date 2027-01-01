@@ -1,6 +1,6 @@
 /* Plain-language copy: everything the user reads about time and tasks goes through here. */
 import type { CalEvent, FlowSnapshot, FocusSessionView, RankedTodo, Todo } from "./types";
-import { addDays, localParts, weekdayLabel, monthOf, dayOfMonth } from "./time";
+import { DAY_MS, addDays, localParts, weekdayLabel, isoWeekDiff, monthOf, dayOfMonth } from "./time";
 import { resolveLiveEvents, type ViewModel } from "./model";
 
 /** 42:17 · 1:42:17 — the running clock. */
@@ -89,8 +89,12 @@ function overdueDays(date: string, today: string) {
 }
 
 function dateWord(date: string, today: string) {
-  const days = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
-  if (days > 1 && days < 7) return weekdayLabel(date);
+  const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
+  if (days > 1) {
+    const weekDiff = isoWeekDiff(date, today);
+    if (weekDiff === 0) return weekdayLabel(date);
+    if (weekDiff === 1) return `下${weekdayLabel(date)}`;
+  }
   return `${monthOf(date)} 月 ${dayOfMonth(date)} 日`;
 }
 
@@ -126,11 +130,13 @@ function isReasonInferred(
 }
 
 function pastDateWord(date: string, today: string) {
-  const days = Math.round((Date.parse(today) - Date.parse(date)) / 86_400_000);
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY_MS);
   if (days <= 0) return "今天";
   if (days === 1) return "昨天";
   if (days === 2) return "前天";
-  if (days < 7) return weekdayLabel(date);
+  const weekDiff = isoWeekDiff(date, today);
+  if (weekDiff === 0) return weekdayLabel(date);
+  if (weekDiff === -1) return `上${weekdayLabel(date)}`;
   return `${monthOf(date)} 月 ${dayOfMonth(date)} 日`;
 }
 

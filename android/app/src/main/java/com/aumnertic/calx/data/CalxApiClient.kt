@@ -31,14 +31,29 @@ class CalxApiClient(
         return CalxJson.parseFlowSettings(JSONObject(raw))
     }
 
-    fun getFlow(date: String? = null): FlowSnapshot {
+    fun getFlowRaw(date: String? = null): String {
         val path = if (!date.isNullOrBlank()) {
             "/v1/flow?date=${encode(date)}"
         } else {
             "/v1/flow"
         }
-        val raw = execute("GET", path)
-        return CalxJson.parseFlowSnapshot(JSONObject(raw))
+        return execute("GET", path)
+    }
+
+    fun getFlow(date: String? = null): FlowSnapshot =
+        CalxJson.parseFlowSnapshot(JSONObject(getFlowRaw(date)))
+
+    fun patchFocusSession(
+        id: String,
+        startedAtMs: Long? = null,
+        endedAtMs: Long? = null,
+    ): FocusSessionView {
+        val body = JSONObject().apply {
+            if (startedAtMs != null) put("started_at_ms", startedAtMs)
+            if (endedAtMs != null) put("ended_at_ms", endedAtMs)
+        }
+        val raw = execute("PATCH", "/v1/flow/sessions/${encode(id)}", body.toString())
+        return CalxJson.parseFocusSession(JSONObject(raw))
     }
 
     fun startFocus(
@@ -159,6 +174,19 @@ class CalxApiClient(
     fun recordSleep(upload: SleepUpload): SleepSession {
         val body = CalxJson.encodeSleepUpload(upload)
         val raw = execute("POST", "/v1/sleep", body.toString())
+        return CalxJson.parseSleepSession(JSONObject(raw))
+    }
+
+    fun patchSleepSession(
+        id: String,
+        sleepStartMs: Long? = null,
+        wakeAtMs: Long? = null,
+    ): SleepSession {
+        val body = JSONObject().apply {
+            if (sleepStartMs != null) put("sleep_start_ms", sleepStartMs)
+            if (wakeAtMs != null) put("wake_at_ms", wakeAtMs)
+        }
+        val raw = execute("PATCH", "/v1/sleep/${encode(id)}", body.toString())
         return CalxJson.parseSleepSession(JSONObject(raw))
     }
 

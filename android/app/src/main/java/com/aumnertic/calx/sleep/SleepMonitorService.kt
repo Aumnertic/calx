@@ -8,6 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -27,12 +30,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Low-priority silent Foreground Service (FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
- * that monitors screen-off/screen-on/unlock/alarm signals via [SleepDetector],
- * periodically syncs [FlowSettings] from GET /v1/settings, uploads confirmed sleep
- * sessions via POST /v1/sleep, and retries offline failures automatically.
+ * Silent Foreground Service (FOREGROUND_SERVICE_TYPE_SPECIAL_USE) with IMPORTANCE_LOW
+ * notification-shade keep-alive, persisted SleepDetector state across OEM kills,
+ * ConnectivityManager network-return sync (airplane mode recovery), and WorkManager watchdog.
  */
 class SleepMonitorService : Service() {
 
@@ -40,10 +43,12 @@ class SleepMonitorService : Service() {
     private lateinit var repository: CalxRepository
     private lateinit var detector: SleepDetector
     private var receiver: ScreenStateReceiver? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var tickJob: Job? = null
     private var syncJob: Job? = null
 
     private val detectorLock = Any()
+    private val lastNetworkFlushMs = AtomicLong(0L)
 
     override fun onCreate() {
         super.onCreate()
@@ -51,12 +56,20 @@ class SleepMonitorService : Service() {
         val initialConfig = SleepConfig.fromFlowSettings(repository.getCachedSettings())
         detector = SleepDetector(initialConfig)
 
+        // Restore mid-night sleep state if OEM ROM killed and restarted the process.
+        synchronized(detectorLock) {
+            detector.restoreStateJson(repository.preferences.detectorStateJson)
+        }
+
         ensureNotificationChannel()
         startAsForeground()
 
         val r = ScreenStateReceiver { signal -> handleSignal(signal) }
         ScreenStateReceiver.registerCompat(this, r)
         receiver = r
+
+        registerConnectivityCallback()
+        SleepSyncWorker.schedulePeriodicWatchdog(applicationContext)
 
         _isRunning.value = true
         publishDetectorSnapshot()
@@ -84,13 +97,27 @@ class SleepMonitorService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (repository.isServiceEnabled() && repository.getCachedSettings().autoSleepEnabled) {
+            SleepSyncWorker.schedulePeriodicWatchdog(applicationContext)
+            if (repository.preferences.getPendingSleepUploads().isNotEmpty()) {
+                SleepSyncWorker.enqueueImmediateSync(applicationContext)
+            }
+        }
+    }
+
     override fun onDestroy() {
         tickJob?.cancel()
         syncJob?.cancel()
+        unregisterConnectivityCallback()
         receiver?.let { r ->
             runCatching { unregisterReceiver(r) }
         }
         receiver = null
+        synchronized(detectorLock) {
+            repository.preferences.detectorStateJson = detector.exportStateJson()
+        }
         _isRunning.value = false
         _detectorPhase.value = DetectorPhase.IDLE.name
         _candidateScreenOffAtMs.value = null
@@ -103,6 +130,7 @@ class SleepMonitorService : Service() {
     private fun handleSignal(signal: SleepSignal) {
         val emitted = synchronized(detectorLock) {
             val res = detector.onSignal(signal)
+            repository.preferences.detectorStateJson = detector.exportStateJson()
             publishDetectorSnapshotLocked()
             res
         }
@@ -120,9 +148,58 @@ class SleepMonitorService : Service() {
     private fun applySettingsToDetector(settings: FlowSettings) {
         synchronized(detectorLock) {
             detector.updateConfig(SleepConfig.fromFlowSettings(settings))
+            repository.preferences.detectorStateJson = detector.exportStateJson()
             publishDetectorSnapshotLocked()
         }
         updateForegroundNotification()
+    }
+
+    private fun registerConnectivityCallback() {
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    onNetworkBecameAvailable()
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities,
+                ) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        onNetworkBecameAvailable()
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        }
+    }
+
+    private fun unregisterConnectivityCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.unregisterNetworkCallback(cb)
+        }
+    }
+
+    private fun onNetworkBecameAvailable() {
+        val now = System.currentTimeMillis()
+        val hasPending = repository.preferences.getPendingSleepUploads().isNotEmpty()
+        val lastSync = repository.preferences.lastSyncAtMs ?: 0L
+        val syncOverdue = (now - lastSync) >= SYNC_INTERVAL_MS
+        if (!hasPending && !syncOverdue) return
+
+        // Debounce rapid network capability bursts (e.g. Wi-Fi + cellular handshake).
+        val prev = lastNetworkFlushMs.get()
+        if (now - prev < NETWORK_FLUSH_DEBOUNCE_MS) return
+        if (!lastNetworkFlushMs.compareAndSet(prev, now)) return
+
+        serviceScope.launch {
+            syncSettingsAndFlushPending()
+        }
     }
 
     private fun startBackgroundLoops() {
@@ -170,12 +247,14 @@ class SleepMonitorService : Service() {
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Remove legacy IMPORTANCE_MIN channel if present so IMPORTANCE_LOW takes effect cleanly.
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Calx 睡眠监测",
-                NotificationManager.IMPORTANCE_MIN,
+                NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "夜间息屏自动记录睡眠（静默低功耗运行）"
+                description = "通知栏静默保活，夜间息屏自动记录睡眠并在断网/飞行模式恢复后自动同步"
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)
@@ -205,8 +284,9 @@ class SleepMonitorService : Service() {
         val statusText = when {
             !settings.autoSleepEnabled -> "自动记录睡眠已暂停"
             _detectorPhase.value == DetectorPhase.SLEEPING.name -> "夜间睡眠监测中…"
-            pendingCount > 0 -> "待同步 $pendingCount 条睡眠记录 · 期望入睡 $bedtimeText"
-            else -> "静默待命 · 期望入睡 $bedtimeText（躺床 ${settings.lieInBedMins} 分钟）"
+            _detectorPhase.value == DetectorPhase.VERIFYING_BACK_TO_SLEEP.name -> "正在确认是否继续回笼觉…"
+            pendingCount > 0 -> "待同步 $pendingCount 条睡眠记录（联网后自动上传）"
+            else -> "静默保活 · 期望入睡 $bedtimeText（躺床 ${settings.lieInBedMins} 分钟）"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -215,7 +295,7 @@ class SleepMonitorService : Service() {
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentPendingIntent)
             .build()
@@ -242,10 +322,12 @@ class SleepMonitorService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "calx_sleep_monitor"
+        private const val LEGACY_CHANNEL_ID = "calx_sleep_monitor"
+        private const val CHANNEL_ID = "calx_sleep_monitor_v2"
         private const val NOTIFICATION_ID = 3001
         private const val TICK_INTERVAL_MS = 60_000L
         private const val SYNC_INTERVAL_MS = 30 * 60_000L
+        private const val NETWORK_FLUSH_DEBOUNCE_MS = 5_000L
 
         private const val ACTION_START = "com.aumnertic.calx.sleep.START"
         private const val ACTION_STOP = "com.aumnertic.calx.sleep.STOP"
@@ -298,8 +380,6 @@ class SleepMonitorService : Service() {
                     action = ACTION_REFRESH_CONFIG
                 }
                 appCtx.startService(intent)
-            } else if (settings.autoSleepEnabled && CalxRepository.getInstance(appCtx).isServiceEnabled()) {
-                // Keep service off until explicitly started or booted unless already active.
             }
         }
     }

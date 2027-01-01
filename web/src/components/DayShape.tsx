@@ -6,12 +6,15 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
   type Ref,
 } from "react";
+import { createPortal } from "react-dom";
 import type { FlowSnapshot } from "../types";
+import { editFocusSession, editSleepSession } from "../actions";
 import { api, apiPublic } from "../api";
 import { useCal } from "../store";
-import { addDays, dayOfMonth, monthOf, weekdayLabel } from "../time";
+import { addDays, dayOfMonth, getZone, instant, localParts, monthOf, weekdayLabel } from "../time";
 import { eventSpan, fmtSpan, hhmm } from "../copy";
 import { useServerNow } from "./Menu";
 import {
@@ -38,6 +41,13 @@ export interface DayShapeProps {
 interface ScrollAnchor {
   prevScrollHeight: number;
   prevScrollTop: number;
+}
+
+interface EditTarget {
+  block: ActualBlock;
+  dayDate: string;
+  x: number;
+  y: number;
 }
 
 interface RenderedActual {
@@ -242,9 +252,18 @@ interface DaySpineProps {
   layoutMode: "dual" | "solo";
   heading?: { label: string; summary: string };
   containerRef?: Ref<HTMLDivElement>;
+  editingBlockKey?: string | null;
+  onEditBlock?: (block: ActualBlock, dayDate: string, x: number, y: number) => void;
 }
 
-function DaySpine({ data: d, layoutMode, heading, containerRef }: DaySpineProps) {
+function DaySpine({
+  data: d,
+  layoutMode,
+  heading,
+  containerRef,
+  editingBlockKey,
+  onEditBlock,
+}: DaySpineProps) {
   const renderedActuals = useMemo(() => buildRenderedActuals(d), [d]);
   const hasWallsLayout = layoutMode === "dual";
   const nowY = d.scale.y(d.now);
@@ -352,6 +371,9 @@ function DaySpine({ data: d, layoutMode, heading, containerRef }: DaySpineProps)
                     height: `${Math.max(2, rawH)}px`,
                   };
 
+            const canEdit = Boolean(onEditBlock && b.editable);
+            const isEditing = canEdit && editingBlockKey === `${d.date}:${b.id}`;
+
             return (
               <div
                 key={b.id}
@@ -360,9 +382,20 @@ function DaySpine({ data: d, layoutMode, heading, containerRef }: DaySpineProps)
                 data-size={isLiveCallout || !showLabel ? "micro" : size}
                 data-multiline={showTime || undefined}
                 data-current={b.current || undefined}
+                data-editable={canEdit || undefined}
+                data-editing={isEditing || undefined}
                 data-edge-top={!joinedTop || undefined}
                 data-edge-bottom={!joinedBottom || undefined}
                 data-joined-top={joinedTop || undefined}
+                onContextMenu={
+                  canEdit
+                    ? (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onEditBlock!(b, d.date, e.clientX, e.clientY);
+                      }
+                    : undefined
+                }
                 title={blockTitle(b)}
                 style={posStyle}
               >
@@ -569,6 +602,296 @@ function DaySpine({ data: d, layoutMode, heading, containerRef }: DaySpineProps)
   );
 }
 
+interface BlockTimePopoverProps {
+  target: EditTarget;
+  timezone: string;
+  nowMs: number;
+  onClose: () => void;
+  onSaved: (editedDates: string[]) => void;
+}
+
+function BlockTimePopover({
+  target,
+  timezone,
+  nowMs,
+  onClose,
+  onSaved,
+}: BlockTimePopoverProps) {
+  const { block, dayDate, x, y } = target;
+  const tz = timezone || getZone();
+  const isSleep = block.kind === "sleeping" && block.sleep != null;
+  const isOpenSession = !isSleep && block.origEndMs == null;
+
+  const startLocal = localParts(block.origStartMs, tz);
+  const endRefMs = block.origEndMs ?? nowMs;
+  const endLocal = localParts(endRefMs, tz);
+  const isCrossMidnight = startLocal.date !== endLocal.date;
+
+  const initialStart = isCrossMidnight
+    ? `${startLocal.date}T${startLocal.time}`
+    : startLocal.time;
+  const initialEnd = isOpenSession
+    ? ""
+    : isCrossMidnight
+      ? `${endLocal.date}T${endLocal.time}`
+      : endLocal.time;
+
+  const [startVal, setStartVal] = useState(initialStart);
+  const [endVal, setEndVal] = useState(initialEnd);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
+
+  const popRef = useRef<HTMLDivElement>(null);
+  const startInputRef = useRef<HTMLInputElement>(null);
+
+  const parseField = useCallback(
+    (raw: string, fallbackDate: string): number | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      if (isCrossMidnight) {
+        const [date, rawTime] = trimmed.split("T");
+        const time = rawTime?.slice(0, 5);
+        if (!date || !time || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+          return null;
+        }
+        try {
+          return instant(date, time, tz, true);
+        } catch {
+          return null;
+        }
+      }
+      const time = trimmed.slice(0, 5);
+      if (!/^\d{2}:\d{2}$/.test(time)) return null;
+      try {
+        return instant(fallbackDate, time, tz, true);
+      } catch {
+        return null;
+      }
+    },
+    [isCrossMidnight, tz],
+  );
+
+  const previewStartMs = parseField(startVal, startLocal.date);
+  const previewEndMs = isOpenSession ? nowMs : parseField(endVal, endLocal.date);
+  const previewMins =
+    previewStartMs != null && previewEndMs != null && previewEndMs > previewStartMs
+      ? (previewEndMs - previewStartMs) / MIN_MS
+      : null;
+
+  useLayoutEffect(() => {
+    const el = popRef.current;
+    const w = el?.offsetWidth || 268;
+    const h = el?.offsetHeight || 236;
+    const pad = 12;
+    const maxLeft = Math.max(pad, window.innerWidth - w - pad);
+    const maxTop = Math.max(pad, window.innerHeight - h - pad);
+    const preferLeft = x + w + pad > window.innerWidth ? x - w : x;
+    const preferTop = y + h + pad > window.innerHeight ? y - h : y;
+    setPos({
+      left: Math.max(pad, Math.min(maxLeft, preferLeft)),
+      top: Math.max(pad, Math.min(maxTop, preferTop)),
+    });
+  }, [x, y, error]);
+
+  useEffect(() => {
+    startInputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (popRef.current?.contains(e.target as Node)) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [onClose]);
+
+  const dateBadge = isCrossMidnight
+    ? `${monthOf(startLocal.date)}月${dayOfMonth(startLocal.date)}日–${monthOf(endLocal.date)}月${dayOfMonth(endLocal.date)}日`
+    : `${monthOf(dayDate)}月${dayOfMonth(dayDate)}日`;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+
+    const startChanged = startVal !== initialStart;
+    const endChanged = !isOpenSession && endVal !== initialEnd;
+    if (!startChanged && !endChanged) {
+      onClose();
+      return;
+    }
+
+    const nextStartMs = parseField(startVal, startLocal.date);
+    if (nextStartMs == null) {
+      setError("请填写有效的开始时间");
+      return;
+    }
+
+    const nextEndMs = isOpenSession ? null : parseField(endVal, endLocal.date);
+    if (!isOpenSession && nextEndMs == null) {
+      setError("请填写有效的结束时间");
+      return;
+    }
+
+    if (!isOpenSession && nextEndMs! <= nextStartMs) {
+      setError("开始时间必须早于结束时间");
+      return;
+    }
+
+    if (!isSleep) {
+      if (startChanged && nextStartMs > nowMs) {
+        setError("开始时间不能晚于当前时间");
+        return;
+      }
+      if (!isOpenSession && endChanged && nextEndMs! > nowMs) {
+        setError("结束时间不能晚于当前时间");
+        return;
+      }
+    }
+
+    setSaving(true);
+    setError(null);
+
+    let err: string | null = null;
+    if (isSleep && block.sleep) {
+      const body: { sleep_start_ms?: number; wake_at_ms?: number } = {};
+      if (startChanged) body.sleep_start_ms = nextStartMs;
+      if (endChanged && nextEndMs != null) body.wake_at_ms = nextEndMs;
+      err = await editSleepSession(block.sleep.id, body);
+    } else if (block.firstSessionId) {
+      const lastId = block.lastSessionId ?? block.firstSessionId;
+      if (startChanged && endChanged && nextEndMs != null && lastId !== block.firstSessionId) {
+        err = await editFocusSession(block.firstSessionId, { started_at_ms: nextStartMs });
+        if (!err) {
+          err = await editFocusSession(lastId, { ended_at_ms: nextEndMs });
+        }
+      } else if (startChanged && endChanged && nextEndMs != null) {
+        err = await editFocusSession(block.firstSessionId, {
+          started_at_ms: nextStartMs,
+          ended_at_ms: nextEndMs,
+        });
+      } else if (startChanged) {
+        err = await editFocusSession(block.firstSessionId, { started_at_ms: nextStartMs });
+      } else if (endChanged && nextEndMs != null) {
+        err = await editFocusSession(lastId, { ended_at_ms: nextEndMs });
+      }
+    }
+
+    if (err) {
+      setError(err);
+      setSaving(false);
+      return;
+    }
+
+    const touchedDates = Array.from(
+      new Set([
+        dayDate,
+        startLocal.date,
+        endLocal.date,
+        localParts(nextStartMs, tz).date,
+        ...(nextEndMs != null ? [localParts(nextEndMs, tz).date] : []),
+      ]),
+    );
+    onSaved(touchedDates);
+    onClose();
+  };
+
+  return createPortal(
+    <div
+      ref={popRef}
+      className="ds-edit-pop"
+      role="dialog"
+      aria-label={`编辑${blockDisplayName(block)}时间`}
+      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div className="ds-edit-head">
+        <span className="ds-edit-title" data-kind={block.kind}>
+          <i aria-hidden="true" />
+          <span>{blockDisplayName(block)}</span>
+        </span>
+        <span className="ds-edit-date">{dateBadge}</span>
+      </div>
+
+      <form className="ds-edit-form" onSubmit={(e) => void handleSubmit(e)}>
+        <label className="ds-edit-field">
+          <span>开始时间</span>
+          <input
+            ref={startInputRef}
+            type={isCrossMidnight ? "datetime-local" : "time"}
+            className="ds-edit-input"
+            value={startVal}
+            disabled={saving}
+            onChange={(e) => {
+              setStartVal(e.target.value);
+              setError(null);
+            }}
+          />
+        </label>
+
+        <label className="ds-edit-field">
+          <span>结束时间</span>
+          {isOpenSession ? (
+            <span className="ds-edit-readonly">进行中（实时）</span>
+          ) : (
+            <input
+              type={isCrossMidnight ? "datetime-local" : "time"}
+              className="ds-edit-input"
+              value={endVal}
+              disabled={saving}
+              onChange={(e) => {
+                setEndVal(e.target.value);
+                setError(null);
+              }}
+            />
+          )}
+        </label>
+
+        <div className="ds-edit-dur" data-invalid={previewMins == null || undefined}>
+          {previewMins != null ? `共 ${fmtSpan(previewMins)}` : "时间范围无效"}
+        </div>
+
+        {error && (
+          <p className="ds-edit-err" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="ds-edit-actions">
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={saving}
+            onClick={onClose}
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            className="btn primary sm"
+            disabled={saving || previewMins == null}
+          >
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
 export function DayShape({ flow }: DayShapeProps) {
   const rawNow = useServerNow(1_000);
   const readOnly = useCal((s) => s.readOnly);
@@ -578,6 +901,7 @@ export function DayShape({ flow }: DayShapeProps) {
   const [loadingPast, setLoadingPast] = useState(false);
   const [pastError, setPastError] = useState<string | null>(null);
   const [mobileYesterdayOpen, setMobileYesterdayOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const todaySectionRef = useRef<HTMLDivElement>(null);
@@ -788,6 +1112,42 @@ export function DayShape({ flow }: DayShapeProps) {
     });
   }, [loadPrevDay, yesterdayDate]);
 
+  const handleOpenEditBlock = useCallback(
+    (block: ActualBlock, dayDate: string, x: number, y: number) => {
+      if (readOnly || !block.editable) return;
+      setEditTarget({ block, dayDate, x, y });
+    },
+    [readOnly],
+  );
+
+  const handleCloseEdit = useCallback(() => {
+    setEditTarget(null);
+  }, []);
+
+  const handleSavedEdit = useCallback(
+    (editedDates: string[]) => {
+      if (readOnly) return;
+      const loadedSet = new Set(pastDaysRef.current.map((p) => p.date));
+      const targets = editedDates.filter((dt) => loadedSet.has(dt));
+      if (targets.length === 0) return;
+      void Promise.all(
+        targets.map((dt) =>
+          api<FlowSnapshot>(`/v1/flow?date=${encodeURIComponent(dt)}`).catch(() => null),
+        ),
+      ).then((updated) => {
+        const byDate = new Map<string, FlowSnapshot>();
+        for (const snap of updated) {
+          if (snap) byDate.set(snap.date, snap);
+        }
+        if (byDate.size === 0) return;
+        setPastDays((prev) => prev.map((p) => byDate.get(p.date) ?? p));
+      });
+    },
+    [readOnly],
+  );
+
+  const editingBlockKey = editTarget ? `${editTarget.dayDate}:${editTarget.block.id}` : null;
+
   const canLoadMore = pastDays.length < MAX_PAST_DAYS;
 
   return (
@@ -913,6 +1273,8 @@ export function DayShape({ flow }: DayShapeProps) {
               label: formatDayHeading(pd.date, flow.date),
               summary: formatPastDaySummary(pd),
             }}
+            editingBlockKey={editingBlockKey}
+            onEditBlock={readOnly ? undefined : handleOpenEditBlock}
           />
         ))}
 
@@ -928,8 +1290,21 @@ export function DayShape({ flow }: DayShapeProps) {
               : undefined
           }
           containerRef={todaySectionRef}
+          editingBlockKey={editingBlockKey}
+          onEditBlock={readOnly ? undefined : handleOpenEditBlock}
         />
       </div>
+
+      {!readOnly && editTarget && (
+        <BlockTimePopover
+          key={`${editTarget.dayDate}:${editTarget.block.id}:${editTarget.x}:${editTarget.y}`}
+          target={editTarget}
+          timezone={flow.timezone}
+          nowMs={rawNow}
+          onClose={handleCloseEdit}
+          onSaved={handleSavedEdit}
+        />
+      )}
     </section>
   );
 }

@@ -21,11 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.aumnertic.calx.data.FlowSettings
 import com.aumnertic.calx.data.LocalSleepLog
 import com.aumnertic.calx.data.ThemeMode
+import com.aumnertic.calx.sleep.KeepAliveHelper
 import com.aumnertic.calx.ui.CalxUiState
 import com.aumnertic.calx.ui.theme.CalxTheme
 import com.aumnertic.calx.ui.theme.TabularLabelStyle
@@ -67,7 +69,6 @@ import com.aumnertic.calx.ui.util.CalxFormatting
 @Composable
 fun SettingsScreen(
     uiState: CalxUiState,
-    onBack: () -> Unit,
     onSaveConnection: (String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
     onSaveAutomation: (FlowSettings) -> Unit,
@@ -75,9 +76,13 @@ fun SettingsScreen(
     onToggleSleepService: (Boolean) -> Unit,
     onSyncSleepNow: () -> Unit,
     onRecordTestSleep: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onRequestBatteryWhitelist: () -> Unit,
+    onOpenAutoStartSettings: () -> Unit,
 ) {
     val p = CalxTheme.palette
     val tz = uiState.flow?.timezone
+    val manufacturerName = remember { KeepAliveHelper.manufacturerLabel() }
 
     // Connection fields
     var urlInput by remember(uiState.serverUrl) { mutableStateOf(uiState.serverUrl) }
@@ -133,20 +138,13 @@ fun SettingsScreen(
             .background(p.paper)
             .statusBarsPadding(),
     ) {
-        // Top Bar
+        // Bottom-tab Top Bar (clean title, no back arrow needed)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
-                    tint = p.title,
-                )
-            }
             Text(
                 text = "设置",
                 color = p.title,
@@ -419,7 +417,94 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Live Foreground Sleep Monitor Service & Recent Logs Card
+            // 4. Keep-Alive & Anti-Kill Protection Card
+            SettingsCard(
+                title = "后台保活与防误杀",
+                subtitle = "开启以下保护后，系统不会在夜间清理睡眠监测进程，且断网状态也能完整记录。",
+            ) {
+                KeepAliveStatusRow(
+                    title = "通知栏保活权限",
+                    subtitle = "常驻静默通知确保前台服务稳定存活",
+                    granted = uiState.notificationPermissionGranted,
+                    grantedText = "已开启",
+                    actionText = "去开启",
+                    onAction = onRequestNotificationPermission,
+                )
+                HorizontalDivider(color = p.edge)
+                KeepAliveStatusRow(
+                    title = "电池优化白名单（免杀）",
+                    subtitle = "避免系统省电策略在深夜终止息屏监听",
+                    granted = uiState.batteryOptimizationIgnored,
+                    grantedText = "已加入",
+                    actionText = "一键开启",
+                    onAction = onRequestBatteryWhitelist,
+                )
+                HorizontalDivider(color = p.edge)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "厂商后台/自启动保护（$manufacturerName）",
+                            color = p.title,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "建议允许自启动并设为「无限制」后台运行",
+                            color = p.muted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(p.inset)
+                            .border(1.dp, p.border, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenAutoStartSettings)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("前往设置", color = p.title, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.OpenInNew, null, tint = p.muted, modifier = Modifier.size(13.dp))
+                    }
+                }
+
+                // Airplane mode resilience note
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(p.inset)
+                        .border(1.dp, p.edge, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AirplanemodeActive,
+                        contentDescription = null,
+                        tint = p.sleep,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(15.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "夜间开启飞行模式时，睡眠会在本地完整记录并暂存；次日联网后自动静默同步，绝不丢失。",
+                        color = p.body,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+
+            // 5. Live Foreground Sleep Monitor Service & Recent Logs Card
             val sleepStatus = uiState.sleepStatus
             SettingsCard(
                 title = "手机后台睡眠监测",
@@ -516,7 +601,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Theme Mode Selector Card
+            // 6. Theme Mode Selector Card
             SettingsCard(title = "外观主题", subtitle = "遵循 Calx 静谧编辑室暗纸与暖白配色") {
                 Row(
                     modifier = Modifier
@@ -558,7 +643,65 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun KeepAliveStatusRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    grantedText: String,
+    actionText: String,
+    onAction: () -> Unit,
+) {
+    val p = CalxTheme.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = p.title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = subtitle,
+                color = p.muted,
+                fontSize = 11.5.sp,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        if (granted) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.workSoft)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.CheckCircle, null, tint = p.work, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(grantedText, color = p.work, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.warnSoft)
+                    .border(1.dp, p.due.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(actionText, color = p.due, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

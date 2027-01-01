@@ -94,7 +94,7 @@ fun buildDeferPresets(
     if (tomorrowMs != null && tomorrowMs > nowMs) {
         out += DeferPreset(
             label = "明天",
-            hint = "${CalxFormatting.weekdayLabel(tomorrowDate)} 09:00",
+            hint = "${CalxFormatting.relativeWeekdayLabel(tomorrowDate, flowDate)} 09:00",
             targetMs = tomorrowMs,
             warning = CalxFormatting.deferPastDdlWarning(tomorrowMs, dueDate, dueAtMs, flowDate, tzId),
         )
@@ -132,7 +132,7 @@ fun buildDeferPresets(
     if (plus3Ms != null && plus3Ms > nowMs) {
         out += DeferPreset(
             label = "3 天后",
-            hint = "${CalxFormatting.weekdayLabel(plus3Date)} 09:00",
+            hint = "${CalxFormatting.relativeWeekdayLabel(plus3Date, flowDate)} 09:00",
             targetMs = plus3Ms,
             warning = CalxFormatting.deferPastDdlWarning(plus3Ms, dueDate, dueAtMs, flowDate, tzId),
         )

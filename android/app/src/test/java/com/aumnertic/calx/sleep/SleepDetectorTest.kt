@@ -452,4 +452,68 @@ class SleepDetectorTest {
         assertNotNull(record)
         assertEquals(alarmAt7, record!!.wakeAtMs)
     }
+
+    @Test
+    fun statePersistence_midNightProcessKillAndRestore_preservesExactSleepRecord() {
+        val original = defaultDetector()
+        val offAt = ts(day = 10, hour = 23, minute = 10)
+        original.onSignal(SleepSignal.ScreenOff(offAt))
+        // Alarm snooze at 07:00 before OEM kills process at 07:05
+        original.onSignal(SleepSignal.AlarmTriggered(ts(day = 11, hour = 7, minute = 0)))
+        original.onSignal(SleepSignal.ScreenOn(ts(day = 11, hour = 7, minute = 0, second = 1), isAlarmClockWindow = true))
+        original.onSignal(SleepSignal.ScreenOff(ts(day = 11, hour = 7, minute = 0, second = 45)))
+
+        val savedJson = original.exportStateJson()
+        assertFalse(savedJson.isBlank())
+
+        // Simulate process restart with a brand-new SleepDetector instance
+        val restored = defaultDetector()
+        assertTrue(restored.restoreStateJson(savedJson))
+        assertEquals(DetectorPhase.SLEEPING, restored.snapshot().phase)
+        assertEquals(offAt, restored.snapshot().candidateScreenOffAtMs)
+        assertEquals(1, restored.snapshot().dismissedAlarmCount)
+
+        // Morning wake at 07:30 after restart
+        restored.onSignal(SleepSignal.ScreenOn(ts(day = 11, hour = 7, minute = 30)))
+        restored.onSignal(SleepSignal.UserUnlocked(ts(day = 11, hour = 7, minute = 30, second = 5)))
+        val record = restored.onSignal(SleepSignal.Tick(ts(day = 11, hour = 7, minute = 35)))
+
+        assertNotNull(record)
+        record!!
+        assertEquals(offAt, record.screenOffAtMs)
+        assertEquals(ts(day = 10, hour = 23, minute = 25), record.sleepStartMs)
+        assertEquals(ts(day = 11, hour = 7, minute = 30), record.wakeAtMs)
+        assertEquals(1, record.dismissedAlarmCount)
+        assertEquals("android-sleep-$offAt", record.externalId)
+    }
+
+    @Test
+    fun statePersistence_verifyingBackToSleepDaytimeGuardAndCorruptJson() {
+        val original = defaultDetector()
+        val offAt = ts(day = 10, hour = 23, minute = 10)
+        original.onSignal(SleepSignal.ScreenOff(offAt))
+        original.onSignal(SleepSignal.ScreenOn(ts(day = 11, hour = 7, minute = 0)))
+        original.onSignal(SleepSignal.UserUnlocked(ts(day = 11, hour = 7, minute = 0, second = 5)))
+        original.onSignal(SleepSignal.ScreenOff(ts(day = 11, hour = 7, minute = 0, second = 35)))
+        assertEquals(DetectorPhase.VERIFYING_BACK_TO_SLEEP, original.snapshot().phase)
+
+        val restored = defaultDetector()
+        assertFalse(restored.restoreStateJson(null))
+        assertFalse(restored.restoreStateJson("{broken json"))
+        assertTrue(restored.restoreStateJson(original.exportStateJson()))
+        assertEquals(DetectorPhase.VERIFYING_BACK_TO_SLEEP, restored.snapshot().phase)
+
+        // Back-to-sleep completes at 07:45
+        restored.onSignal(SleepSignal.ScreenOn(ts(day = 11, hour = 7, minute = 45)))
+        restored.onSignal(SleepSignal.UserUnlocked(ts(day = 11, hour = 7, minute = 45, second = 5)))
+        val record = restored.onSignal(SleepSignal.Tick(ts(day = 11, hour = 7, minute = 50)))
+        assertNotNull(record)
+        assertEquals(ts(day = 11, hour = 7, minute = 45), record!!.wakeAtMs)
+
+        // Export after confirmation and verify daytime guard survives restart
+        val afterConfirm = defaultDetector()
+        assertTrue(afterConfirm.restoreStateJson(restored.exportStateJson()))
+        afterConfirm.onSignal(SleepSignal.ScreenOff(ts(day = 11, hour = 10, minute = 0)))
+        assertEquals(DetectorPhase.IDLE, afterConfirm.snapshot().phase)
+    }
 }

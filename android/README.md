@@ -17,8 +17,7 @@ Native Kotlin + Jetpack Compose companion client for **Calx 3.0**, featuring the
     - **Rule 3**: Short evening screen-offs (`< 150m` ending within `[bedtime, bedtime + 210m]`) followed by `>= 15m` sustained active usage are discarded as normal pre-bedtime screen-off.
     - **Rule 4**: Post-wake daytime guard ignores daytime screen-offs (e.g. 10:00–12:00) once night wake is confirmed.
     - **Multi-signal alarm & back-to-sleep ("回笼觉") filter**: Ignores lock-screen-only wakes (`ScreenOn` without `UserUnlocked`), merges brief unlocks (`<= 4m`) followed by `>= 15m` screen-off into the same session, requires stronger wake confirmation near scheduled alarms, and emits deterministic `externalId = "android-sleep-${screenOffAtMs}"` for idempotent server upsert.
-  - `SleepMonitorService.kt` — Silent `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` service monitoring `ACTION_SCREEN_OFF`, `ACTION_SCREEN_ON`, `ACTION_USER_PRESENT`, and OEM alarm clock broadcasts, syncing `/v1/settings` and uploading `/v1/sleep` with automatic offline retries.
-  - `ScreenStateReceiver.kt` & `BootReceiver.kt` — Broadcast receivers for screen/alarm signals and post-reboot auto-start.
+  - `SleepMonitorService.kt`, `SleepSyncWorker.kt`, `KeepAliveHelper.kt`, `ScreenStateReceiver.kt`, `BootReceiver.kt` — Silent `IMPORTANCE_LOW` `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` service with persisted detector state across OEM kills, `ConnectivityManager` network-return sync + `WorkManager` guaranteed retry for overnight airplane-mode resilience, periodic 30m keep-alive watchdog, and one-tap battery whitelist / OEM autostart helpers.
 - `com.aumnertic.calx.ui` — Quiet Editorial Material 3 Jetpack Compose UI (Dark/Light parity).
 
 ## Build & Test

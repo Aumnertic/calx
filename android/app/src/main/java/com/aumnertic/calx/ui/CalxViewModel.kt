@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.aumnertic.calx.data.CalxRepository
 import com.aumnertic.calx.data.FlowSettings
 import com.aumnertic.calx.data.FlowSnapshot
+import com.aumnertic.calx.data.LocalSleepLog
 import com.aumnertic.calx.data.SleepDetectorStatus
+import com.aumnertic.calx.data.SleepSession
 import com.aumnertic.calx.data.SleepUpload
 import com.aumnertic.calx.data.ThemeMode
 import com.aumnertic.calx.data.TodoCreateInput
 import com.aumnertic.calx.data.TodoItem
 import com.aumnertic.calx.data.TodoUpdateInput
+import com.aumnertic.calx.sleep.KeepAliveHelper
 import com.aumnertic.calx.sleep.SleepMonitorService
 import com.aumnertic.calx.ui.util.CalxFormatting
 import kotlinx.coroutines.delay
@@ -23,6 +26,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+enum class MainTab { FOCUS, TIMELINE, SETTINGS }
+
 data class TaskEditorState(
     val editingTodo: TodoItem? = null,
     val saving: Boolean = false,
@@ -30,8 +35,10 @@ data class TaskEditorState(
 )
 
 data class CalxUiState(
+    val activeTab: MainTab = MainTab.FOCUS,
     val flow: FlowSnapshot? = null,
     val pastDays: List<FlowSnapshot> = emptyList(),
+    val pendingSleepExternalIds: Set<String> = emptySet(),
     val loadingPastDay: Boolean = false,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -43,11 +50,12 @@ data class CalxUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val settings: FlowSettings = FlowSettings(),
     val sleepStatus: SleepDetectorStatus = SleepDetectorStatus(),
+    val batteryOptimizationIgnored: Boolean = false,
+    val notificationPermissionGranted: Boolean = true,
     val savingSettings: Boolean = false,
     val testingConnection: Boolean = false,
     val connectionTestResult: Pair<Boolean, String>? = null,
     val syncingSleep: Boolean = false,
-    val showSettings: Boolean = false,
     val showHelp: Boolean = false,
     val editorState: TaskEditorState? = null,
     val deferTarget: TodoItem? = null,
@@ -59,16 +67,30 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = CalxRepository.getInstance(application)
     private var clockOffsetMs: Long = 0L
 
-    private val _uiState = MutableStateFlow(
-        CalxUiState(
+    private val _uiState = MutableStateFlow(buildInitialState(application))
+    val uiState: StateFlow<CalxUiState> = _uiState.asStateFlow()
+
+    private fun buildInitialState(app: Application): CalxUiState {
+        val status = repo.getSleepDetectorStatus()
+        val cachedFlow = repo.getCachedFlow()
+        val (hydratedFlow, pendingIds) = if (cachedFlow != null) {
+            applyPendingSleepOverlay(cachedFlow, status.recentLogs)
+        } else {
+            null to status.recentLogs.filter { !it.synced }.map { it.externalId }.toSet()
+        }
+        return CalxUiState(
+            flow = hydratedFlow,
+            pendingSleepExternalIds = pendingIds,
+            isLoading = hydratedFlow == null,
             serverUrl = repo.getServerUrl(),
             authToken = repo.getAuthToken(),
             themeMode = repo.getThemeMode(),
-            settings = repo.getCachedSettings(),
-            sleepStatus = repo.getSleepDetectorStatus(),
+            settings = hydratedFlow?.settings ?: repo.getCachedSettings(),
+            sleepStatus = status,
+            batteryOptimizationIgnored = KeepAliveHelper.isIgnoringBatteryOptimizations(app),
+            notificationPermissionGranted = KeepAliveHelper.hasNotificationPermission(app),
         )
-    )
-    val uiState: StateFlow<CalxUiState> = _uiState.asStateFlow()
+    }
 
     init {
         // Live 1-second timer tick using server-aligned clock offset.
@@ -98,8 +120,123 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
                 SleepMonitorService.candidateScreenOffAtMs,
             ) { _, _, _ -> repo.getSleepDetectorStatus() }
                 .collect { status ->
-                    _uiState.update { it.copy(sleepStatus = status) }
+                    _uiState.update { cur ->
+                        val baseFlow = cur.flow
+                        val (mergedFlow, pendingIds) = if (baseFlow != null) {
+                            applyPendingSleepOverlay(baseFlow, status.recentLogs)
+                        } else {
+                            null to status.recentLogs.filter { !it.synced }.map { it.externalId }.toSet()
+                        }
+                        cur.copy(
+                            flow = mergedFlow,
+                            pastDays = cur.pastDays.map { applyPendingSleepOverlay(it, status.recentLogs).first },
+                            pendingSleepExternalIds = pendingIds,
+                            sleepStatus = status,
+                        )
+                    }
                 }
+        }
+    }
+
+    /**
+     * Overlays any locally recorded unsynced sleep sessions (`!log.synced`) onto a day's
+     * [FlowSnapshot.todaySleep] so overnight airplane-mode sleep appears immediately on the Timeline.
+     */
+    private fun applyPendingSleepOverlay(
+        snapshot: FlowSnapshot,
+        localLogs: List<LocalSleepLog>,
+    ): Pair<FlowSnapshot, Set<String>> {
+        val unsynced = localLogs.filter { !it.synced && it.wakeAtMs > it.sleepStartMs }
+        val pendingIds = unsynced.map { it.externalId }.toSet()
+        // Strip previously overlaid local-pending entries before re-applying cleanly.
+        val serverSleep = snapshot.todaySleep.filterNot { it.id.startsWith("local-pending:") }
+        if (unsynced.isEmpty()) {
+            return snapshot.copy(todaySleep = serverSleep) to emptySet()
+        }
+
+        val (dayStart, dayEnd) = CalxFormatting.dayBoundsMs(snapshot.date, snapshot.timezone)
+        val existingExtIds = serverSleep.mapNotNull { it.externalId }.toSet()
+
+        val additions = unsynced.filter { log ->
+            val overlapsDay = log.wakeAtMs > dayStart && log.sleepStartMs < dayEnd
+            val notDuplicate = log.externalId !in existingExtIds &&
+                serverSleep.none { s ->
+                    s.sleepStartMs == log.sleepStartMs && s.wakeAtMs == log.wakeAtMs
+                }
+            overlapsDay && notDuplicate
+        }.map { log ->
+            SleepSession(
+                id = "local-pending:${log.externalId}",
+                screenOffAtMs = log.screenOffAtMs,
+                sleepStartMs = log.sleepStartMs,
+                wakeAtMs = log.wakeAtMs,
+                lieInBedMins = log.lieInBedMins,
+                dismissedAlarmCount = log.dismissedAlarmCount,
+                source = "android_auto",
+                externalId = log.externalId,
+                createdAtMs = log.recordedAtMs,
+                updatedAtMs = log.recordedAtMs,
+            )
+        }
+
+        if (additions.isEmpty()) {
+            return snapshot.copy(todaySleep = serverSleep) to pendingIds
+        }
+        val combined = (serverSleep + additions).sortedBy { it.sleepStartMs }
+        return snapshot.copy(todaySleep = combined) to pendingIds
+    }
+
+    fun selectTab(tab: MainTab) {
+        val prevTab = _uiState.value.activeTab
+        _uiState.update { it.copy(activeTab = tab) }
+        if (tab == MainTab.SETTINGS) {
+            refreshKeepAliveStatus()
+            _uiState.update {
+                it.copy(
+                    serverUrl = repo.getServerUrl(),
+                    authToken = repo.getAuthToken(),
+                    connectionTestResult = null,
+                )
+            }
+            viewModelScope.launch {
+                runCatching { repo.fetchSettings() }.onSuccess { fetched ->
+                    _uiState.update {
+                        it.copy(
+                            settings = fetched,
+                            sleepStatus = repo.getSleepDetectorStatus(),
+                        )
+                    }
+                }
+            }
+        } else if (prevTab == MainTab.SETTINGS) {
+            refresh(initial = false, silent = true)
+        }
+    }
+
+    fun refreshKeepAliveStatus() {
+        val app = getApplication<Application>()
+        _uiState.update {
+            it.copy(
+                batteryOptimizationIgnored = KeepAliveHelper.isIgnoringBatteryOptimizations(app),
+                notificationPermissionGranted = KeepAliveHelper.hasNotificationPermission(app),
+                sleepStatus = repo.getSleepDetectorStatus(),
+            )
+        }
+    }
+
+    fun onAppResumed() {
+        refreshKeepAliveStatus()
+        viewModelScope.launch {
+            val flushed = runCatching { repo.flushPendingSleepUploads() }.getOrDefault(0)
+            if (flushed > 0) {
+                _uiState.update {
+                    it.copy(
+                        sleepStatus = repo.getSleepDetectorStatus(),
+                        toastMessage = "已自动同步 $flushed 条离线睡眠记录",
+                    )
+                }
+            }
+            refresh(initial = false, silent = true)
         }
     }
 
@@ -113,14 +250,31 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            // Opportunistically flush any pending offline sleep uploads when refreshing.
+            runCatching {
+                if (repo.preferences.getPendingSleepUploads().isNotEmpty()) {
+                    repo.flushPendingSleepUploads()
+                }
+            }
+
             val result = runCatching { repo.fetchFlow() }
+            val app = getApplication<Application>()
+            val status = repo.getSleepDetectorStatus()
+            val batteryIgnored = KeepAliveHelper.isIgnoringBatteryOptimizations(app)
+            val notifGranted = KeepAliveHelper.hasNotificationPermission(app)
+
             result.onSuccess { snapshot ->
                 clockOffsetMs = snapshot.nowMs - System.currentTimeMillis()
-                _uiState.update {
-                    it.copy(
-                        flow = snapshot,
+                val (mergedFlow, pendingIds) = applyPendingSleepOverlay(snapshot, status.recentLogs)
+                _uiState.update { cur ->
+                    cur.copy(
+                        flow = mergedFlow,
+                        pastDays = cur.pastDays.map { applyPendingSleepOverlay(it, status.recentLogs).first },
+                        pendingSleepExternalIds = pendingIds,
                         settings = snapshot.settings,
-                        sleepStatus = repo.getSleepDetectorStatus(),
+                        sleepStatus = status,
+                        batteryOptimizationIgnored = batteryIgnored,
+                        notificationPermissionGranted = notifGranted,
                         isLoading = false,
                         isRefreshing = false,
                         connectionError = null,
@@ -128,8 +282,19 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { cur ->
+                    val fallbackFlow = cur.flow ?: repo.getCachedFlow()
+                    val (mergedFlow, pendingIds) = if (fallbackFlow != null) {
+                        applyPendingSleepOverlay(fallbackFlow, status.recentLogs)
+                    } else {
+                        null to status.recentLogs.filter { !it.synced }.map { it.externalId }.toSet()
+                    }
+                    cur.copy(
+                        flow = mergedFlow,
+                        pendingSleepExternalIds = pendingIds,
+                        sleepStatus = status,
+                        batteryOptimizationIgnored = batteryIgnored,
+                        notificationPermissionGranted = notifGranted,
                         isLoading = false,
                         isRefreshing = false,
                         connectionError = err.message ?: "无法连接到 Calx 服务器",
@@ -142,7 +307,7 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
     fun loadEarlierDay() {
         val state = _uiState.value
         if (state.loadingPastDay) return
-        val baseDate = state.pastDays.lastOrNull()?.date
+        val baseDate = state.pastDays.minOfOrNull { it.date }
             ?: state.flow?.date
             ?: CalxFormatting.todayDateString()
         val targetDate = CalxFormatting.addDays(baseDate, -1)
@@ -152,9 +317,17 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(loadingPastDay = true) }
             val result = runCatching { repo.fetchFlow(date = targetDate) }
             result.onSuccess { daySnap ->
+                val logs = repo.getSleepDetectorStatus().recentLogs
+                val (mergedDay, pendingIds) = applyPendingSleepOverlay(daySnap, logs)
                 _uiState.update { cur ->
-                    val updated = (cur.pastDays + daySnap).distinctBy { it.date }
-                    cur.copy(pastDays = updated, loadingPastDay = false)
+                    val updated = (cur.pastDays + mergedDay)
+                        .distinctBy { it.date }
+                        .sortedBy { it.date }
+                    cur.copy(
+                        pastDays = updated,
+                        pendingSleepExternalIds = pendingIds,
+                        loadingPastDay = false,
+                    )
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -164,6 +337,70 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        }
+    }
+
+    fun editFocusSession(
+        sessionId: String,
+        startedAtMs: Long?,
+        endedAtMs: Long?,
+        onDone: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                repo.editFocusSession(id = sessionId, startedAtMs = startedAtMs, endedAtMs = endedAtMs)
+                reloadTodayAndPastDays()
+            }
+            result.onSuccess {
+                _uiState.update { it.copy(toastMessage = "时间已更新") }
+                onDone(null)
+            }.onFailure { err ->
+                onDone(err.message ?: "修改时间失败")
+            }
+        }
+    }
+
+    fun editSleepSession(
+        sleepId: String,
+        sleepStartMs: Long?,
+        wakeAtMs: Long?,
+        onDone: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                repo.editSleepSession(id = sleepId, sleepStartMs = sleepStartMs, wakeAtMs = wakeAtMs)
+                reloadTodayAndPastDays()
+            }
+            result.onSuccess {
+                _uiState.update { it.copy(toastMessage = "时间已更新") }
+                onDone(null)
+            }.onFailure { err ->
+                onDone(err.message ?: "修改睡眠时间失败")
+            }
+        }
+    }
+
+    private suspend fun reloadTodayAndPastDays() {
+        val snapshot = repo.fetchFlow()
+        val loadedDates = _uiState.value.pastDays.map { it.date }
+        val refreshedPast = loadedDates.mapNotNull { d ->
+            runCatching { repo.fetchFlow(date = d) }.getOrNull()
+        }
+        val status = repo.getSleepDetectorStatus()
+        clockOffsetMs = snapshot.nowMs - System.currentTimeMillis()
+        val (mergedToday, pendingIds) = applyPendingSleepOverlay(snapshot, status.recentLogs)
+        val mergedPast = refreshedPast.map { applyPendingSleepOverlay(it, status.recentLogs).first }
+            .sortedBy { it.date }
+        _uiState.update {
+            it.copy(
+                flow = mergedToday,
+                pastDays = mergedPast,
+                pendingSleepExternalIds = pendingIds,
+                settings = snapshot.settings,
+                sleepStatus = status,
+                connectionError = null,
+                nowMs = snapshot.nowMs,
+            )
         }
     }
 
@@ -249,9 +486,12 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
             }
             result.onSuccess { snapshot ->
                 clockOffsetMs = snapshot.nowMs - System.currentTimeMillis()
+                val status = repo.getSleepDetectorStatus()
+                val (mergedFlow, pendingIds) = applyPendingSleepOverlay(snapshot, status.recentLogs)
                 _uiState.update {
                     it.copy(
-                        flow = snapshot,
+                        flow = mergedFlow,
+                        pendingSleepExternalIds = pendingIds,
                         settings = snapshot.settings,
                         flowBusy = false,
                         connectionError = null,
@@ -348,9 +588,12 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
             }
             result.onSuccess { snapshot ->
                 clockOffsetMs = snapshot.nowMs - System.currentTimeMillis()
+                val status = repo.getSleepDetectorStatus()
+                val (mergedFlow, pendingIds) = applyPendingSleepOverlay(snapshot, status.recentLogs)
                 _uiState.update {
                     it.copy(
-                        flow = snapshot,
+                        flow = mergedFlow,
+                        pendingSleepExternalIds = pendingIds,
                         editorState = null,
                         toastMessage = if (editingTodo == null) "已添加「$trimmedTitle」" else "已更新「$trimmedTitle」",
                         nowMs = snapshot.nowMs,
@@ -383,33 +626,6 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeHelp() {
         _uiState.update { it.copy(showHelp = false) }
-    }
-
-    fun openSettings() {
-        _uiState.update {
-            it.copy(
-                showSettings = true,
-                serverUrl = repo.getServerUrl(),
-                authToken = repo.getAuthToken(),
-                sleepStatus = repo.getSleepDetectorStatus(),
-                connectionTestResult = null,
-            )
-        }
-        viewModelScope.launch {
-            runCatching { repo.fetchSettings() }.onSuccess { fetched ->
-                _uiState.update {
-                    it.copy(
-                        settings = fetched,
-                        sleepStatus = repo.getSleepDetectorStatus(),
-                    )
-                }
-            }
-        }
-    }
-
-    fun closeSettings() {
-        _uiState.update { it.copy(showSettings = false) }
-        refresh(initial = false, silent = true)
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -545,14 +761,23 @@ class CalxViewModel(application: Application) : AndroidViewModel(application) {
                 externalId = "android-test-sleep-$yesterday",
             )
             val res = repo.recordSleep(upload)
-            _uiState.update {
-                it.copy(
+            val status = repo.getSleepDetectorStatus()
+            _uiState.update { cur ->
+                val baseFlow = cur.flow
+                val (mergedFlow, pendingIds) = if (baseFlow != null) {
+                    applyPendingSleepOverlay(baseFlow, status.recentLogs)
+                } else {
+                    null to status.recentLogs.filter { !it.synced }.map { it.externalId }.toSet()
+                }
+                cur.copy(
+                    flow = mergedFlow,
+                    pendingSleepExternalIds = pendingIds,
                     syncingSleep = false,
-                    sleepStatus = repo.getSleepDetectorStatus(),
+                    sleepStatus = status,
                     toastMessage = if (res.isSuccess) {
                         "已上传测试睡眠记录（${CalxFormatting.hhmm(sleepStartMs, tz)}–${CalxFormatting.hhmm(wakeAtMs, tz)}）"
                     } else {
-                        "已本地缓存，待连网重试：${res.exceptionOrNull()?.message ?: ""}"
+                        "已本地缓存，联网后自动同步（${CalxFormatting.hhmm(sleepStartMs, tz)}–${CalxFormatting.hhmm(wakeAtMs, tz)}）"
                     },
                 )
             }

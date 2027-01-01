@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,21 +23,14 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +43,13 @@ import com.aumnertic.calx.data.TodoItem
 import com.aumnertic.calx.ui.CalxUiState
 import com.aumnertic.calx.ui.components.NowPanel
 import com.aumnertic.calx.ui.components.QueueSection
-import com.aumnertic.calx.ui.components.TimelineSection
 import com.aumnertic.calx.ui.theme.CalxTheme
 import com.aumnertic.calx.ui.util.CalxFormatting
 
+/**
+ * Pure "一屏一主角" Focus & Queue screen.
+ * Timeline lives in its own dedicated bottom navigation tab (`TimelineScreen`).
+ */
 @Composable
 fun FlowScreen(
     uiState: CalxUiState,
@@ -72,18 +67,8 @@ fun FlowScreen(
     onEditTodo: (TodoItem) -> Unit,
     onDeferTodo: (TodoItem) -> Unit,
     onDeleteTodo: (TodoItem) -> Unit,
-    onLoadEarlierDay: () -> Unit,
-    onConsumeToast: () -> Unit,
 ) {
     val p = CalxTheme.palette
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    LaunchedEffect(uiState.toastMessage) {
-        val msg = uiState.toastMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
-        onConsumeToast()
-    }
-
     val flow = uiState.flow
     val headerDate = remember(flow?.date) {
         CalxFormatting.formatHeaderDate(flow?.date ?: CalxFormatting.todayDateString())
@@ -98,98 +83,78 @@ fun FlowScreen(
     }
     val isOffDay = flow?.dayStatus?.isOffDay == true
 
-    Scaffold(
-        containerColor = p.paper,
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding(),
-            ) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = p.elevated,
-                    contentColor = p.title,
-                    shape = RoundedCornerShape(11.dp),
-                )
-            }
-        },
-        topBar = {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.paper)
+            .statusBarsPadding(),
+    ) {
+        // Top bar: Date + Holiday pill + ? Help + + Add task
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(p.paper)
-                    .statusBarsPadding()
-                    .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Text(
+                    text = headerDate,
+                    color = p.title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (dayPillText != null) {
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = headerDate,
-                        color = p.title,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = dayPillText,
+                        color = if (isOffDay) p.rest else p.muted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isOffDay) p.restSoft else p.inset)
+                            .border(
+                                1.dp,
+                                if (isOffDay) p.rest.copy(alpha = 0.35f) else p.edge,
+                                RoundedCornerShape(999.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
-                    if (dayPillText != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = dayPillText,
-                            color = if (isOffDay) p.rest else p.muted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (isOffDay) p.restSoft else p.inset)
-                                .border(
-                                    1.dp,
-                                    if (isOffDay) p.rest.copy(alpha = 0.35f) else p.edge,
-                                    RoundedCornerShape(999.dp),
-                                )
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenHelp, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-                            contentDescription = "使用说明",
-                            tint = p.muted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(onClick = onOpenCreateTask, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "新建事项",
-                            tint = p.title,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "设置",
-                            tint = p.muted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
                 }
             }
-        },
-    ) { innerPadding ->
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenHelp, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                        contentDescription = "使用说明",
+                        tint = p.muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onOpenCreateTask, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "新建事项",
+                        tint = p.title,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+
         when {
             uiState.isLoading && flow == null -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -204,7 +169,7 @@ fun FlowScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
+                        .weight(1f)
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -265,12 +230,12 @@ fun FlowScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .weight(1f),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
                         top = 6.dp,
-                        bottom = 36.dp,
+                        bottom = 24.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -288,7 +253,7 @@ fun FlowScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "同步暂不可用：${uiState.connectionError}",
+                                    text = "离线缓存模式：${uiState.connectionError}",
                                     color = p.due,
                                     fontSize = 12.sp,
                                     maxLines = 2,
@@ -330,16 +295,6 @@ fun FlowScreen(
                             onMarkHabitDone = onMarkHabitDone,
                             onMarkHabitSkip = onMarkHabitSkip,
                             onDeleteTodo = onDeleteTodo,
-                        )
-                    }
-
-                    item(key = "timeline-section") {
-                        TimelineSection(
-                            todayFlow = flow,
-                            pastDays = uiState.pastDays,
-                            nowMs = uiState.nowMs,
-                            loadingPastDay = uiState.loadingPastDay,
-                            onLoadEarlierDay = onLoadEarlierDay,
                         )
                     }
                 }
