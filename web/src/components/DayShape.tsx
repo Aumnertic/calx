@@ -5,9 +5,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type CSSProperties,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type Ref,
+  type TouchEvent as ReactTouchEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import type { FlowSnapshot } from "../types";
@@ -33,6 +37,8 @@ import "../dayshape.css";
 
 const MAX_PAST_DAYS = 14;
 const SCROLL_TRIGGER_TOP_PX = 80;
+const WHEEL_UP_TRIGGER_PX = 36;
+const TOUCH_PULL_TRIGGER_PX = 44;
 
 export interface DayShapeProps {
   flow: FlowSnapshot;
@@ -41,6 +47,7 @@ export interface DayShapeProps {
 interface ScrollAnchor {
   prevScrollHeight: number;
   prevScrollTop: number;
+  reveal: boolean;
 }
 
 interface EditTarget {
@@ -602,6 +609,313 @@ function DaySpine({
   );
 }
 
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function splitHHMM(val: string): [string, string] {
+  const m = val.match(/^(\d{1,2}):(\d{1,2})$/);
+  if (!m) return ["00", "00"];
+  const h = Math.min(23, Math.max(0, Number(m[1])));
+  const min = Math.min(59, Math.max(0, Number(m[2])));
+  return [pad2(h), pad2(min)];
+}
+
+interface Time24InputProps {
+  value: string;
+  onChange: (nextHHMM: string) => void;
+  disabled?: boolean;
+  hourInputRef?: Ref<HTMLInputElement>;
+  ariaLabelPrefix: string;
+}
+
+/** Locale-independent 24-hour segmented time input (`HH : MM`), never renders AM/PM. */
+function Time24Input({
+  value,
+  onChange,
+  disabled,
+  hourInputRef,
+  ariaLabelPrefix,
+}: Time24InputProps) {
+  const [initH, initM] = splitHHMM(value);
+  const [hhDraft, setHhDraft] = useState(initH);
+  const [mmDraft, setMmDraft] = useState(initM);
+  const hhValRef = useRef(initH);
+  const mmValRef = useRef(initM);
+  const lastEmittedRef = useRef(value);
+  const localHourRef = useRef<HTMLInputElement | null>(null);
+  const minRef = useRef<HTMLInputElement | null>(null);
+
+  const setHh = useCallback((next: string) => {
+    hhValRef.current = next;
+    setHhDraft(next);
+  }, []);
+
+  const setMm = useCallback((next: string) => {
+    mmValRef.current = next;
+    setMmDraft(next);
+  }, []);
+
+  const assignHourRef = useCallback(
+    (node: HTMLInputElement | null) => {
+      localHourRef.current = node;
+      if (typeof hourInputRef === "function") {
+        hourInputRef(node);
+      } else if (hourInputRef && typeof hourInputRef === "object") {
+        (hourInputRef as { current: HTMLInputElement | null }).current = node;
+      }
+    },
+    [hourInputRef],
+  );
+
+  // Sync drafts only when `value` changes externally (never clobber an in-progress single digit).
+  useEffect(() => {
+    if (value === lastEmittedRef.current) return;
+    lastEmittedRef.current = value;
+    const [h, m] = splitHHMM(value);
+    setHh(h);
+    setMm(m);
+  }, [value, setHh, setMm]);
+
+  const emit = useCallback(
+    (hNum: number, mNum: number) => {
+      const hClamped = ((hNum % 24) + 24) % 24;
+      const mClamped = ((mNum % 60) + 60) % 60;
+      const next = `${pad2(hClamped)}:${pad2(mClamped)}`;
+      lastEmittedRef.current = next;
+      onChange(next);
+    },
+    [onChange],
+  );
+
+  const focusMinute = useCallback(() => {
+    const el = minRef.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
+
+  const focusHour = useCallback(() => {
+    const el = localHourRef.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
+
+  const currentHourNum = () => {
+    const raw = hhValRef.current;
+    const n = Number(raw);
+    return Number.isFinite(n) && raw !== ""
+      ? Math.min(23, Math.max(0, n))
+      : Number(splitHHMM(lastEmittedRef.current)[0]);
+  };
+
+  const currentMinNum = () => {
+    const raw = mmValRef.current;
+    const n = Number(raw);
+    return Number.isFinite(n) && raw !== ""
+      ? Math.min(59, Math.max(0, n))
+      : Number(splitHHMM(lastEmittedRef.current)[1]);
+  };
+
+  const handleHourChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "");
+    if (digits === "") {
+      setHh("");
+      return;
+    }
+    const trimmed = digits.length > 2 ? digits.slice(-2) : digits;
+    if (trimmed.length === 1) {
+      const d = Number(trimmed);
+      if (d >= 3) {
+        const padded = pad2(d);
+        setHh(padded);
+        emit(d, currentMinNum());
+        focusMinute();
+      } else {
+        setHh(trimmed);
+        emit(d, currentMinNum());
+      }
+      return;
+    }
+    const num = Math.min(23, Number(trimmed));
+    const padded = pad2(num);
+    setHh(padded);
+    emit(num, currentMinNum());
+    focusMinute();
+  };
+
+  const handleMinChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "");
+    if (digits === "") {
+      setMm("");
+      return;
+    }
+    const trimmed = digits.length > 2 ? digits.slice(-2) : digits;
+    if (trimmed.length === 1) {
+      const d = Number(trimmed);
+      if (d >= 6) {
+        const padded = pad2(d);
+        setMm(padded);
+        emit(currentHourNum(), d);
+      } else {
+        setMm(trimmed);
+        emit(currentHourNum(), d);
+      }
+      return;
+    }
+    const num = Math.min(59, Number(trimmed));
+    const padded = pad2(num);
+    setMm(padded);
+    emit(currentHourNum(), num);
+  };
+
+  const handleHourBlur = () => {
+    const num = currentHourNum();
+    const padded = pad2(num);
+    setHh(padded);
+    emit(num, currentMinNum());
+  };
+
+  const handleMinBlur = () => {
+    const num = currentMinNum();
+    const padded = pad2(num);
+    setMm(padded);
+    emit(currentHourNum(), num);
+  };
+
+  const handleHourKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === ":" || e.key === "：") {
+      e.preventDefault();
+      handleHourBlur();
+      focusMinute();
+      return;
+    }
+    if (e.key === "ArrowRight") {
+      const el = e.currentTarget;
+      const allSelected = el.selectionStart === 0 && el.selectionEnd === el.value.length;
+      if (allSelected || el.selectionStart === el.value.length) {
+        e.preventDefault();
+        handleHourBlur();
+        focusMinute();
+      }
+      return;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const delta = e.key === "ArrowUp" ? 1 : -1;
+      const nextH = (currentHourNum() + delta + 24) % 24;
+      const padded = pad2(nextH);
+      setHh(padded);
+      emit(nextH, currentMinNum());
+      requestAnimationFrame(() => localHourRef.current?.select());
+      return;
+    }
+    if (e.key === "Enter") {
+      handleHourBlur();
+    }
+  };
+
+  const handleMinKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowLeft") {
+      const el = e.currentTarget;
+      const allSelected = el.selectionStart === 0 && el.selectionEnd === el.value.length;
+      if (allSelected || (el.selectionStart === 0 && el.selectionEnd === 0)) {
+        e.preventDefault();
+        handleMinBlur();
+        focusHour();
+      }
+      return;
+    }
+    if (e.key === "Backspace" && mmValRef.current === "") {
+      e.preventDefault();
+      focusHour();
+      return;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const step = e.shiftKey ? 5 : 1;
+      const delta = e.key === "ArrowUp" ? step : -step;
+      const total = ((currentHourNum() * 60 + currentMinNum() + delta) % 1440 + 1440) % 1440;
+      const nextH = Math.floor(total / 60);
+      const nextM = total % 60;
+      setHh(pad2(nextH));
+      setMm(pad2(nextM));
+      emit(nextH, nextM);
+      requestAnimationFrame(() => minRef.current?.select());
+      return;
+    }
+    if (e.key === "Enter") {
+      handleMinBlur();
+    }
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text").trim();
+    const match = text.match(/^(\d{1,2})\s*[:：]?\s*(\d{2})$/);
+    if (!match) return;
+    e.preventDefault();
+    const h = Math.min(23, Math.max(0, Number(match[1])));
+    const m = Math.min(59, Math.max(0, Number(match[2])));
+    setHh(pad2(h));
+    setMm(pad2(m));
+    emit(h, m);
+    focusMinute();
+  };
+
+  return (
+    <div
+      className="ds-time24"
+      data-disabled={disabled || undefined}
+      onMouseDown={(e) => {
+        if (disabled) return;
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          focusHour();
+        }
+      }}
+    >
+      <input
+        ref={assignHourRef}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={3}
+        className="ds-time24-seg"
+        aria-label={`${ariaLabelPrefix}小时`}
+        value={hhDraft}
+        disabled={disabled}
+        onFocus={(e) => e.currentTarget.select()}
+        onClick={(e) => e.currentTarget.select()}
+        onBlur={handleHourBlur}
+        onChange={(e) => handleHourChange(e.target.value)}
+        onKeyDown={handleHourKeyDown}
+        onPaste={handlePaste}
+      />
+      <span className="ds-time24-sep" aria-hidden="true">:</span>
+      <input
+        ref={minRef}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={3}
+        className="ds-time24-seg"
+        aria-label={`${ariaLabelPrefix}分钟`}
+        value={mmDraft}
+        disabled={disabled}
+        onFocus={(e) => e.currentTarget.select()}
+        onClick={(e) => e.currentTarget.select()}
+        onBlur={handleMinBlur}
+        onChange={(e) => handleMinChange(e.target.value)}
+        onKeyDown={handleMinKeyDown}
+        onPaste={handlePaste}
+      />
+    </div>
+  );
+}
+
 interface BlockTimePopoverProps {
   target: EditTarget;
   timezone: string;
@@ -627,53 +941,33 @@ function BlockTimePopover({
   const endLocal = localParts(endRefMs, tz);
   const isCrossMidnight = startLocal.date !== endLocal.date;
 
-  const initialStart = isCrossMidnight
-    ? `${startLocal.date}T${startLocal.time}`
-    : startLocal.time;
-  const initialEnd = isOpenSession
-    ? ""
-    : isCrossMidnight
-      ? `${endLocal.date}T${endLocal.time}`
-      : endLocal.time;
-
-  const [startVal, setStartVal] = useState(initialStart);
-  const [endVal, setEndVal] = useState(initialEnd);
+  const [startDate, setStartDate] = useState(startLocal.date);
+  const [startTime, setStartTime] = useState(startLocal.time);
+  const [endDate, setEndDate] = useState(endLocal.date);
+  const [endTime, setEndTime] = useState(isOpenSession ? "" : endLocal.time);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
 
   const popRef = useRef<HTMLDivElement>(null);
-  const startInputRef = useRef<HTMLInputElement>(null);
+  const startHourRef = useRef<HTMLInputElement>(null);
 
-  const parseField = useCallback(
-    (raw: string, fallbackDate: string): number | null => {
-      const trimmed = raw.trim();
-      if (!trimmed) return null;
-      if (isCrossMidnight) {
-        const [date, rawTime] = trimmed.split("T");
-        const time = rawTime?.slice(0, 5);
-        if (!date || !time || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
-          return null;
-        }
-        try {
-          return instant(date, time, tz, true);
-        } catch {
-          return null;
-        }
-      }
-      const time = trimmed.slice(0, 5);
-      if (!/^\d{2}:\d{2}$/.test(time)) return null;
+  const parseDateTime = useCallback(
+    (date: string, time: string): number | null => {
+      const d = date.trim();
+      const t = time.trim().slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{2}:\d{2}$/.test(t)) return null;
       try {
-        return instant(fallbackDate, time, tz, true);
+        return instant(d, t, tz, true);
       } catch {
         return null;
       }
     },
-    [isCrossMidnight, tz],
+    [tz],
   );
 
-  const previewStartMs = parseField(startVal, startLocal.date);
-  const previewEndMs = isOpenSession ? nowMs : parseField(endVal, endLocal.date);
+  const previewStartMs = parseDateTime(startDate, startTime);
+  const previewEndMs = isOpenSession ? nowMs : parseDateTime(endDate, endTime);
   const previewMins =
     previewStartMs != null && previewEndMs != null && previewEndMs > previewStartMs
       ? (previewEndMs - previewStartMs) / MIN_MS
@@ -695,7 +989,10 @@ function BlockTimePopover({
   }, [x, y, error]);
 
   useEffect(() => {
-    startInputRef.current?.focus();
+    const el = startHourRef.current;
+    if (!el) return;
+    el.focus();
+    el.select();
   }, []);
 
   useEffect(() => {
@@ -725,20 +1022,21 @@ function BlockTimePopover({
     e.preventDefault();
     if (saving) return;
 
-    const startChanged = startVal !== initialStart;
-    const endChanged = !isOpenSession && endVal !== initialEnd;
+    const startChanged = startDate !== startLocal.date || startTime !== startLocal.time;
+    const endChanged =
+      !isOpenSession && (endDate !== endLocal.date || endTime !== endLocal.time);
     if (!startChanged && !endChanged) {
       onClose();
       return;
     }
 
-    const nextStartMs = parseField(startVal, startLocal.date);
+    const nextStartMs = parseDateTime(startDate, startTime);
     if (nextStartMs == null) {
       setError("请填写有效的开始时间");
       return;
     }
 
-    const nextEndMs = isOpenSession ? null : parseField(endVal, endLocal.date);
+    const nextEndMs = isOpenSession ? null : parseDateTime(endDate, endTime);
     if (!isOpenSession && nextEndMs == null) {
       setError("请填写有效的结束时间");
       return;
@@ -826,38 +1124,66 @@ function BlockTimePopover({
       </div>
 
       <form className="ds-edit-form" onSubmit={(e) => void handleSubmit(e)}>
-        <label className="ds-edit-field">
-          <span>开始时间</span>
-          <input
-            ref={startInputRef}
-            type={isCrossMidnight ? "datetime-local" : "time"}
-            className="ds-edit-input"
-            value={startVal}
-            disabled={saving}
-            onChange={(e) => {
-              setStartVal(e.target.value);
-              setError(null);
-            }}
-          />
-        </label>
-
-        <label className="ds-edit-field">
-          <span>结束时间</span>
-          {isOpenSession ? (
-            <span className="ds-edit-readonly">进行中（实时）</span>
-          ) : (
-            <input
-              type={isCrossMidnight ? "datetime-local" : "time"}
-              className="ds-edit-input"
-              value={endVal}
+        <div className="ds-edit-field">
+          <span className="ds-edit-field-lbl">开始时间</span>
+          <div className="ds-dt-row">
+            {isCrossMidnight && (
+              <input
+                type="date"
+                className="ds-date-input"
+                aria-label="开始日期"
+                value={startDate}
+                disabled={saving}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setError(null);
+                }}
+              />
+            )}
+            <Time24Input
+              value={startTime}
               disabled={saving}
-              onChange={(e) => {
-                setEndVal(e.target.value);
+              hourInputRef={startHourRef}
+              ariaLabelPrefix="开始"
+              onChange={(next) => {
+                setStartTime(next);
                 setError(null);
               }}
             />
+          </div>
+        </div>
+
+        <div className="ds-edit-field">
+          <span className="ds-edit-field-lbl">结束时间</span>
+          {isOpenSession ? (
+            <span className="ds-edit-readonly">进行中（实时）</span>
+          ) : (
+            <div className="ds-dt-row">
+              {isCrossMidnight && (
+                <input
+                  type="date"
+                  className="ds-date-input"
+                  aria-label="结束日期"
+                  value={endDate}
+                  disabled={saving}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setError(null);
+                  }}
+                />
+              )}
+              <Time24Input
+                value={endTime}
+                disabled={saving}
+                ariaLabelPrefix="结束"
+                onChange={(next) => {
+                  setEndTime(next);
+                  setError(null);
+                }}
+              />
+            </div>
           )}
-        </label>
+        </div>
 
         <div className="ds-edit-dur" data-invalid={previewMins == null || undefined}>
           {previewMins != null ? `共 ${fmtSpan(previewMins)}` : "时间范围无效"}
@@ -908,6 +1234,10 @@ export function DayShape({ flow }: DayShapeProps) {
   const scrolledDateRef = useRef<string | null>(null);
   const autoScrollSettledRef = useRef(false);
   const suppressScrollLoadUntilRef = useRef(0);
+  const loadCooldownUntilRef = useRef(0);
+  const wheelUpAccRef = useRef(0);
+  const wheelResetTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touchStartYRef = useRef<number | null>(null);
   const lastScrollTopRef = useRef(0);
   const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
   const loadingPastRef = useRef(false);
@@ -954,6 +1284,7 @@ export function DayShape({ flow }: DayShapeProps) {
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      clearTimeout(wheelResetTimerRef.current);
     };
   }, []);
 
@@ -970,7 +1301,7 @@ export function DayShape({ flow }: DayShapeProps) {
     );
   }, []);
 
-  const loadPrevDay = useCallback(async () => {
+  const loadPrevDay = useCallback(async (opts?: { reveal?: boolean }) => {
     if (loadingPastRef.current) return;
     const currentPast = pastDaysRef.current;
     if (currentPast.length >= MAX_PAST_DAYS) return;
@@ -999,12 +1330,13 @@ export function DayShape({ flow }: DayShapeProps) {
       if (controller.signal.aborted) return;
 
       // Capture exact scroll metrics immediately before prepending so `useLayoutEffect`
-      // restores the exact viewport anchor with zero jump.
+      // restores the exact viewport anchor (and reveals yesterday when triggered at top).
       const scroller = scrollRef.current;
       if (scroller && scroller.clientHeight > 0) {
         scrollAnchorRef.current = {
           prevScrollHeight: scroller.scrollHeight,
           prevScrollTop: scroller.scrollTop,
+          reveal: Boolean(opts?.reveal || scroller.scrollTop <= 8),
         };
       }
 
@@ -1025,7 +1357,8 @@ export function DayShape({ flow }: DayShapeProps) {
     }
   }, [flow.date, readOnly, shareToken]);
 
-  // Restore scroll anchor BEFORE paint whenever a past day is prepended.
+  // Restore scroll anchor BEFORE paint whenever a past day is prepended; when triggered at
+  // the top boundary (wheel-up / touch pull / button click), smoothly reveal yesterday into view.
   useLayoutEffect(() => {
     const anchor = scrollAnchorRef.current;
     const scroller = scrollRef.current;
@@ -1033,9 +1366,26 @@ export function DayShape({ flow }: DayShapeProps) {
     scrollAnchorRef.current = null;
     const delta = scroller.scrollHeight - anchor.prevScrollHeight;
     if (delta > 0) {
-      suppressScrollLoadUntilRef.current = performance.now() + 260;
-      scroller.scrollTop = anchor.prevScrollTop + delta;
-      lastScrollTopRef.current = scroller.scrollTop;
+      const anchoredTop = anchor.prevScrollTop + delta;
+      loadCooldownUntilRef.current = performance.now() + 450;
+      if (anchor.reveal || anchor.prevScrollTop <= 8) {
+        const revealTarget = Math.max(0, anchoredTop - Math.min(delta, 220));
+        suppressScrollLoadUntilRef.current = performance.now() + 650;
+        scroller.scrollTop = anchoredTop;
+        const reducedMotion =
+          typeof window !== "undefined" &&
+          window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        if (!reducedMotion && typeof scroller.scrollTo === "function") {
+          scroller.scrollTo({ top: revealTarget, behavior: "smooth" });
+        } else {
+          scroller.scrollTop = revealTarget;
+        }
+        lastScrollTopRef.current = revealTarget;
+      } else {
+        suppressScrollLoadUntilRef.current = performance.now() + 260;
+        scroller.scrollTop = anchoredTop;
+        lastScrollTopRef.current = scroller.scrollTop;
+      }
     }
     syncScrollFade();
   }, [pastDays, syncScrollFade]);
@@ -1093,14 +1443,83 @@ export function DayShape({ flow }: DayShapeProps) {
     lastScrollTopRef.current = curTop;
 
     if (!autoScrollSettledRef.current) return;
-    if (performance.now() < suppressScrollLoadUntilRef.current) return;
+    const nowPerf = performance.now();
+    if (nowPerf < suppressScrollLoadUntilRef.current || nowPerf < loadCooldownUntilRef.current) return;
     if (loadingPastRef.current) return;
     if (pastDaysRef.current.length >= MAX_PAST_DAYS) return;
 
     if (curTop < SCROLL_TRIGGER_TOP_PX && curTop <= prevTop) {
-      void loadPrevDay();
+      void loadPrevDay({ reveal: curTop <= 8 });
     }
   }, [loadPrevDay, syncScrollFade]);
+
+  const handleWheel = useCallback(
+    (e: ReactWheelEvent<HTMLDivElement>) => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      if (loadingPastRef.current || pastDaysRef.current.length >= MAX_PAST_DAYS) {
+        wheelUpAccRef.current = 0;
+        return;
+      }
+      if (e.deltaY >= 0 || scroller.scrollTop > 2) {
+        wheelUpAccRef.current = 0;
+        return;
+      }
+      if (performance.now() < loadCooldownUntilRef.current) return;
+
+      wheelUpAccRef.current += Math.abs(e.deltaY);
+      clearTimeout(wheelResetTimerRef.current);
+      wheelResetTimerRef.current = setTimeout(() => {
+        wheelUpAccRef.current = 0;
+      }, 350);
+
+      if (wheelUpAccRef.current >= WHEEL_UP_TRIGGER_PX) {
+        wheelUpAccRef.current = 0;
+        void loadPrevDay({ reveal: true });
+      }
+    },
+    [loadPrevDay],
+  );
+
+  const handleTouchStart = useCallback((e: ReactTouchEvent<HTMLDivElement>) => {
+    const scroller = scrollRef.current;
+    if (!scroller || scroller.scrollTop > 2 || e.touches.length !== 1) {
+      touchStartYRef.current = null;
+      return;
+    }
+    touchStartYRef.current = e.touches[0].clientY;
+  }, []);
+
+  const handleTouchMove = useCallback(
+    (e: ReactTouchEvent<HTMLDivElement>) => {
+      const scroller = scrollRef.current;
+      if (
+        touchStartYRef.current == null ||
+        !scroller ||
+        scroller.scrollTop > 2 ||
+        e.touches.length !== 1
+      ) {
+        return;
+      }
+      if (
+        loadingPastRef.current ||
+        pastDaysRef.current.length >= MAX_PAST_DAYS ||
+        performance.now() < loadCooldownUntilRef.current
+      ) {
+        return;
+      }
+      const pullPx = e.touches[0].clientY - touchStartYRef.current;
+      if (pullPx > TOUCH_PULL_TRIGGER_PX) {
+        touchStartYRef.current = null;
+        void loadPrevDay({ reveal: true });
+      }
+    },
+    [loadPrevDay],
+  );
+
+  const handleTouchEnd = useCallback(() => {
+    touchStartYRef.current = null;
+  }, []);
 
   const handleToggleMobileYesterday = useCallback(() => {
     setMobileYesterdayOpen((prev) => {
@@ -1235,6 +1654,11 @@ export function DayShape({ flow }: DayShapeProps) {
         className="spine-scroll"
         ref={scrollRef}
         onScroll={handleScroll}
+        onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         data-fade-top={scrollFade.top || undefined}
         data-fade-bottom={scrollFade.bottom || undefined}
       >
@@ -1249,7 +1673,7 @@ export function DayShape({ flow }: DayShapeProps) {
             <button
               type="button"
               className="ds-history-btn ds-history-btn--err"
-              onClick={() => void loadPrevDay()}
+              onClick={() => void loadPrevDay({ reveal: true })}
             >
               {pastError} · 点击重试
             </button>
@@ -1257,7 +1681,7 @@ export function DayShape({ flow }: DayShapeProps) {
             <button
               type="button"
               className="ds-history-btn"
-              onClick={() => void loadPrevDay()}
+              onClick={() => void loadPrevDay({ reveal: true })}
             >
               {pastDays.length === 0 ? "继续上滑或点击查看昨天" : "继续上滑或点击查看更早一天"}
             </button>

@@ -1806,28 +1806,91 @@
   gap: 4px;
 }
 
-.ds-edit-field > span {
+.ds-edit-field-lbl {
   font: 500 11px/14px var(--sans);
   color: var(--muted);
 }
 
-.ds-edit-input {
-  width: 100%;
+.ds-dt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-date-input {
+  flex: 1 1 auto;
+  min-width: 0;
   height: 34px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: var(--r-control);
   border: 1px solid var(--surface-btn-border);
   background: var(--surface-field);
   color: var(--title);
-  font: 500 13px/1 var(--num);
+  font: 500 12.5px/1 var(--num);
   font-variant-numeric: tabular-nums;
   outline: none;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.ds-edit-input:focus {
+.ds-date-input:focus {
   border-color: var(--accent-rim);
   box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ds-time24 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--surface-btn-border);
+  background: var(--surface-field);
+  color: var(--title);
+  cursor: text;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.ds-dt-row:has(.ds-date-input) .ds-time24 {
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+
+.ds-time24:focus-within {
+  border-color: var(--accent-rim);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.ds-time24[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ds-time24-seg {
+  width: 2.2ch;
+  padding: 2px 1px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--title);
+  text-align: center;
+  font: 600 14px/1 var(--num);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  caret-color: var(--title);
+}
+
+.ds-time24-seg:focus {
+  background: var(--accent-soft);
+}
+
+.ds-time24-sep {
+  font: 600 13.5px/1 var(--num);
+  color: var(--muted);
+  user-select: none;
+  padding-bottom: 1px;
 }
 
 .ds-edit-readonly {

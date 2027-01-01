@@ -4,6 +4,20 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val calxVersionCodeProp = (project.findProperty("calxVersionCode") as? String)?.trim()?.toIntOrNull()
+val calxVersionNameProp = (project.findProperty("calxVersionName") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+val keystoreFilePath = System.getenv("CALX_KEYSTORE_FILE")?.trim().orEmpty()
+val keystorePasswordEnv = System.getenv("CALX_KEYSTORE_PASSWORD")?.trim().orEmpty()
+val keyAliasEnv = System.getenv("CALX_KEY_ALIAS")?.trim().orEmpty()
+val keyPasswordEnv = System.getenv("CALX_KEY_PASSWORD")?.trim().orEmpty()
+val customKeystoreFile = keystoreFilePath.takeIf { it.isNotEmpty() }?.let(::file)
+val hasCustomSigning = customKeystoreFile != null &&
+    customKeystoreFile.isFile &&
+    keystorePasswordEnv.isNotEmpty() &&
+    keyAliasEnv.isNotEmpty() &&
+    keyPasswordEnv.isNotEmpty()
+
 android {
     namespace = "com.aumnertic.calx"
     compileSdk = 35
@@ -12,12 +26,23 @@ android {
         applicationId = "com.aumnertic.calx"
         minSdk = 26
         targetSdk = 35
-        versionCode = 300
-        versionName = "3.0.0"
+        versionCode = calxVersionCodeProp ?: 30006
+        versionName = calxVersionNameProp ?: "3.0.0-alpha.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        if (hasCustomSigning) {
+            create("calxPersistent") {
+                storeFile = customKeystoreFile
+                storePassword = keystorePasswordEnv
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+            }
         }
     }
 
@@ -29,10 +54,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasCustomSigning) {
+                signingConfig = signingConfigs.getByName("calxPersistent")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            if (calxVersionNameProp == null) {
+                versionNameSuffix = "-debug"
+            }
+            if (hasCustomSigning) {
+                signingConfig = signingConfigs.getByName("calxPersistent")
+            }
         }
     }
 

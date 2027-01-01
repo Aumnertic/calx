@@ -35,17 +35,99 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Compute Android versionName and versionCode
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+
+          if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)-alpha\.([0-9]+)$ ]]; then
+            MAJOR=$((10#${BASH_REMATCH[1]}))
+            MINOR=$((10#${BASH_REMATCH[2]}))
+            PATCH=$((10#${BASH_REMATCH[3]}))
+            PRE=$((10#${BASH_REMATCH[4]}))
+            VERSION_NAME="${TAG#v}"
+            VERSION_CODE=$(( MAJOR * 10000 + MINOR * 1000 + PATCH * 100 + PRE ))
+          elif [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)-beta\.([0-9]+)$ ]]; then
+            MAJOR=$((10#${BASH_REMATCH[1]}))
+            MINOR=$((10#${BASH_REMATCH[2]}))
+            PATCH=$((10#${BASH_REMATCH[3]}))
+            PRE=$((10#${BASH_REMATCH[4]}))
+            VERSION_NAME="${TAG#v}"
+            VERSION_CODE=$(( MAJOR * 10000 + MINOR * 1000 + PATCH * 100 + 50 + PRE ))
+          elif [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)-rc\.([0-9]+)$ ]]; then
+            MAJOR=$((10#${BASH_REMATCH[1]}))
+            MINOR=$((10#${BASH_REMATCH[2]}))
+            PATCH=$((10#${BASH_REMATCH[3]}))
+            PRE=$((10#${BASH_REMATCH[4]}))
+            VERSION_NAME="${TAG#v}"
+            VERSION_CODE=$(( MAJOR * 10000 + MINOR * 1000 + PATCH * 100 + 80 + PRE ))
+          elif [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            MAJOR=$((10#${BASH_REMATCH[1]}))
+            MINOR=$((10#${BASH_REMATCH[2]}))
+            PATCH=$((10#${BASH_REMATCH[3]}))
+            VERSION_NAME="${TAG#v}"
+            VERSION_CODE=$(( MAJOR * 10000 + MINOR * 1000 + PATCH * 100 + 99 ))
+          else
+            RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+            VERSION_NAME="3.0.0-dev.${RUN_NUM}"
+            VERSION_CODE=$(( 30000 + RUN_NUM ))
+          fi
+
+          echo "Resolved tag='${TAG}' versionName='${VERSION_NAME}' versionCode='${VERSION_CODE}'"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure persistent Android signing keystore
+        id: signing
+        shell: bash
+        env:
+          CALX_ANDROID_KEYSTORE_B64: ${{ secrets.CALX_ANDROID_KEYSTORE_B64 }}
+          CALX_KEYSTORE_PASSWORD: ${{ secrets.CALX_KEYSTORE_PASSWORD }}
+          CALX_KEY_ALIAS: ${{ secrets.CALX_KEY_ALIAS }}
+          CALX_KEY_PASSWORD: ${{ secrets.CALX_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CALX_ANDROID_KEYSTORE_B64" ] && \
+             [ -n "$CALX_KEYSTORE_PASSWORD" ] && \
+             [ -n "$CALX_KEY_ALIAS" ] && \
+             [ -n "$CALX_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/calx-signing.jks"
+            printf '%s' "$CALX_ANDROID_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "CALX_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+            echo "CALX_KEYSTORE_PASSWORD=${CALX_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "CALX_KEY_ALIAS=${CALX_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "CALX_KEY_PASSWORD=${CALX_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "has_custom_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "Using persistent repository keystore secret."
+          else
+            echo "has_custom_keystore=false" >> "$GITHUB_OUTPUT"
+            echo "No keystore secret configured; falling back to cached debug.keystore."
+          fi
+
+      - name: Cache persistent debug keystore
+        if: steps.signing.outputs.has_custom_keystore != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
       - name: Run unit tests and build Debug APK
-        run: gradle testDebugUnitTest assembleDebug --no-daemon
+        run: |
+          gradle testDebugUnitTest assembleDebug --no-daemon \
+            -PcalxVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PcalxVersionName="${{ steps.version.outputs.version_name }}"
 
       - name: Prepare release asset
         id: asset
         shell: bash
         run: |
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          fi
+          TAG="${{ steps.version.outputs.tag }}"
           NAME_TAG="${TAG:-3.0-$(git rev-parse --short HEAD)}"
           APK_OUT="calx-android-${NAME_TAG}-debug.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
